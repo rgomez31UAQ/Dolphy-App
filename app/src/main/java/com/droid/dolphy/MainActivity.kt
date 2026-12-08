@@ -1,6 +1,8 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package com.droid.dolphy
+
+import androidx.compose.ui.layout.onSizeChanged
 
 import android.Manifest
 import android.app.Activity
@@ -20,7 +22,8 @@ import android.os.*
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -33,8 +36,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,17 +48,30 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.imageResource
@@ -62,11 +80,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -77,7 +99,6 @@ import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
-import coil.compose.rememberAsyncImagePainter
 import com.droid.dolphy.bluetooth.audio.AudioScannerScreen
 import com.droid.dolphy.bluetooth.audio.BtAudioStressRunScreen
 import com.droid.dolphy.bluetooth.audio.BtAudioStressScanScreen
@@ -85,6 +106,7 @@ import com.droid.dolphy.network.CameraNetworkResultsScreen
 import com.droid.dolphy.network.CameraNetworkScanScreen
 import com.droid.dolphy.network.LanScannerScreen
 import com.droid.dolphy.network.LanToolsScreen
+import com.droid.dolphy.network.MyCamScreen
 import com.droid.dolphy.network.NetworkDiagnosticHubScreen
 import com.droid.dolphy.nfc.NfcViewModel
 import com.droid.dolphy.nfc.NfcViewModelFactory
@@ -92,15 +114,32 @@ import com.droid.dolphy.nfc.ui.*
 import com.droid.dolphy.plugin.ui.PluginHostScreen
 import com.droid.dolphy.plugin.ui.PluginManagerScreen
 import com.droid.dolphy.plugin.ui.PluginAboutScreen
+import com.droid.dolphy.plugin.ui.PluginScreenExtensionHost
+import com.droid.dolphy.plugin.ui.PluginSurfaceExtensionHost
+import com.droid.dolphy.plugin.ui.PluginPreviewScreen
+import com.droid.dolphy.plugin.ui.PluginSafeModeSheet
+import com.droid.dolphy.plugin.PluginBleModeRegistry
+import com.droid.dolphy.plugin.ui.PluginSettingsSections
 import com.droid.dolphy.plugin.PluginManager
+import com.droid.dolphy.plugin.PluginBluetoothHooks
+import com.droid.dolphy.plugin.PluginRuntimeAccess
+import com.droid.dolphy.printer.WifiPrintScreen
 import com.droid.dolphy.qr.*
 import com.droid.dolphy.tvcast.SmartTvCastScreen
 import com.droid.dolphy.ui.theme.ExpressiveShapes
 import com.droid.dolphy.ui.theme.buildAppTypography
 import com.droid.dolphy.ui.theme.buildExpressiveTypography
+import com.google.android.material.color.utilities.Hct
+import com.google.android.material.color.utilities.MaterialDynamicColors
+import com.google.android.material.color.utilities.SchemeTonalSpot
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.catalog.components.LiquidBottomTab
+import com.kyant.backdrop.catalog.components.LiquidBottomTabs
+import com.kyant.backdrop.catalog.components.LiquidButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -111,7 +150,7 @@ import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import kotlin.random.Random
 enum class SpamType {
-    CONTINUITY, EASY_SETUP, FAST_PAIR, SWIFT_PAIR, XIAOMI, PHANTOM
+    CONTINUITY, EASY_SETUP, FAST_PAIR, SWIFT_PAIR, XIAOMI, VIVO, PHANTOM
 }
 
 data class ContinuityMode(
@@ -124,6 +163,7 @@ enum class BleSection(val title: String, val route: String) {
     ANDROID("Android", "android"),
     SAMSUNG("Samsung", "samsung"),
     XIAOMI("Xiaomi", "xiaomi"),
+    VIVO("Vivo", "vivo"),
     WINDOWS("Windows", "windows"),
     PHANTOM("Phantom", "phantom")
 }
@@ -159,388 +199,41 @@ data class AdvertisePreset(
     val intervalMs: Int
 )
 
+internal fun AdvertisePreset.toPluginJson(): JSONObject {
+    return JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("companyCode", companyCode)
+        .put("payloadHex", payloadHex)
+        .put("randomizeMac", randomizeMac)
+        .put("intervalMs", intervalMs)
+}
+
+internal fun JSONObject.toAdvertisePreset(fallback: AdvertisePreset): AdvertisePreset {
+    return fallback.copy(
+        id = optLong("id", fallback.id),
+        name = optString("name", fallback.name),
+        companyCode = optInt("companyCode", fallback.companyCode),
+        payloadHex = optString("payloadHex", fallback.payloadHex),
+        randomizeMac = optBoolean("randomizeMac", fallback.randomizeMac),
+        intervalMs = optInt("intervalMs", fallback.intervalMs).coerceIn(200, 1000),
+    )
+}
+
 sealed class AdvertiseStartResult {
     data object Started : AdvertiseStartResult()
     data object PermissionRequired : AdvertiseStartResult()
     data class Error(val message: String) : AdvertiseStartResult()
 }
 
-private data class AppIconOption(
-    val id: String,
-    val title: String,
-    val drawableRes: Int,
-    val aliasClassName: String,
-)
-
-private val appIconOptions = listOf(
-    AppIconOption("material_1", "Material 1", R.drawable.material_1, "com.droid.dolphy.MainActivityMaterial1"),
-    AppIconOption("default", "Default", R.drawable.app_icon, "com.droid.dolphy.MainActivityDefault"),
-    AppIconOption("cyber", "Cyber", R.drawable.cyber, "com.droid.dolphy.MainActivityCyber"),
-    AppIconOption("orange", "Orange", R.drawable.orange, "com.droid.dolphy.MainActivityOrange"),
-    AppIconOption("purple", "Purple", R.drawable.purple, "com.droid.dolphy.MainActivityPurple"),
-    AppIconOption("retro", "Retro", R.drawable.retro, "com.droid.dolphy.MainActivityRetro"),
-    AppIconOption("material", "Material", R.drawable.material, "com.droid.dolphy.MainActivityMaterial"),
-    AppIconOption("astro_dolphy", "Astro Dolphy", R.drawable.astro_dolphy, "com.droid.dolphy.MainActivityAstroDolphy"),
-    AppIconOption("photo_1", "Dolphy 2.0", R.drawable.photo_icon_1, "com.droid.dolphy.MainActivityPhoto1"),
-    AppIconOption("photo_2", "D-Profile", R.drawable.photo_icon_2, "com.droid.dolphy.MainActivityPhoto2"),
-    AppIconOption("photo_3", "TrollDroid", R.drawable.photo_icon_3, "com.droid.dolphy.MainActivityPhoto3"),
-)
-
-@Composable
-fun DolphyTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    accentColor: Color = OrangeAccent,
-    isAdaptiveColor: Boolean = false,
-    useFlipperFont: Boolean = true,
-    flipperFontScale: Float = 1.08f,
-    animatedBackgroundEnabled: Boolean = false,
-    expressiveEnabled: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    val context = LocalContext.current
-
-    val finalAccentColor = if (isAdaptiveColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val dynamicScheme = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dynamicScheme.primary
-    } else {
-        accentColor
-    }
-
-    val tonalPalette = generateTonalPalette(finalAccentColor)
-
-    val surfaceColor = if (darkTheme) {
-        BrighterSurface
-    } else {
-        LightBackground
-    }
-    val backgroundColor = if (darkTheme) {
-        DarkBackground
-    } else {
-        LightBackground
-    }
-
-    val baseColorScheme = if (darkTheme) {
-        darkColorScheme(
-            primary = finalAccentColor,
-            onPrimary = TextWhite,
-            primaryContainer = tonalPalette.primaryContainer,
-            onPrimaryContainer = tonalPalette.onPrimaryContainer,
-
-            secondary = tonalPalette.secondary,
-            onSecondary = TextWhite,
-            secondaryContainer = tonalPalette.secondaryContainer,
-            onSecondaryContainer = tonalPalette.onSecondaryContainer,
-
-            tertiary = tonalPalette.tertiary,
-            onTertiary = TextWhite,
-            tertiaryContainer = tonalPalette.tertiaryContainer,
-            onTertiaryContainer = TextWhite,
-
-            background = backgroundColor,
-            onBackground = TextWhite,
-            surface = surfaceColor,
-            onSurface = TextWhite,
-
-            surfaceVariant = tonalPalette.surfaceVariant,
-            onSurfaceVariant = tonalPalette.onSurfaceVariant,
-            surfaceContainerHighest = tonalPalette.surfaceContainerHighest,
-            surfaceContainerHigh = tonalPalette.surfaceContainerHighest.copy(alpha = 0.9f),
-            surfaceContainer = tonalPalette.surfaceContainerHighest.copy(alpha = 0.8f),
-            surfaceContainerLow = tonalPalette.surfaceContainerHighest.copy(alpha = 0.7f),
-            surfaceContainerLowest = backgroundColor,
-
-            outline = tonalPalette.outline,
-            outlineVariant = tonalPalette.outlineVariant,
-
-            error = GreenSuccess,
-            onError = TextWhite,
-            errorContainer = tonalPalette.errorContainer,
-            onErrorContainer = TextWhite,
-
-            inverseSurface = LightBackground,
-            inverseOnSurface = Color.Black,
-            inversePrimary = tonalPalette.inversePrimary,
-
-            scrim = Color.Black
-        )
-    } else {
-        lightColorScheme(
-            primary = accentColor,
-            onPrimary = if (isLightColor(accentColor)) Color.Black else TextWhite,
-            primaryContainer = tonalPalette.primaryContainerLight,
-            onPrimaryContainer = tonalPalette.onPrimaryContainerLight,
-
-            secondary = tonalPalette.secondary,
-            onSecondary = if (isLightColor(tonalPalette.secondary)) Color.Black else TextWhite,
-            secondaryContainer = tonalPalette.secondaryContainerLight,
-            onSecondaryContainer = Color.Black,
-
-            tertiary = tonalPalette.tertiary,
-            onTertiary = if (isLightColor(tonalPalette.tertiary)) Color.Black else TextWhite,
-            tertiaryContainer = tonalPalette.tertiaryContainerLight,
-            onTertiaryContainer = Color.Black,
-
-            background = backgroundColor,
-            onBackground = Color.Black,
-            surface = surfaceColor,
-            onSurface = Color.Black,
-
-            surfaceVariant = tonalPalette.surfaceVariantLight,
-            onSurfaceVariant = tonalPalette.onSurfaceVariantLight,
-            surfaceContainerHighest = tonalPalette.surfaceContainerHighestLight,
-            surfaceContainerHigh = tonalPalette.surfaceContainerHighestLight.copy(alpha = 0.9f),
-            surfaceContainer = tonalPalette.surfaceContainerHighestLight.copy(alpha = 0.8f),
-            surfaceContainerLow = tonalPalette.surfaceContainerHighestLight.copy(alpha = 0.7f),
-            surfaceContainerLowest = backgroundColor,
-
-            outline = tonalPalette.outlineLight,
-            outlineVariant = tonalPalette.outlineVariantLight,
-
-            error = Color(0xFFBA1A1A),
-            onError = TextWhite,
-            errorContainer = Color(0xFFFFDAD6),
-            onErrorContainer = Color(0xFF410002),
-
-            inverseSurface = Color(0xFF1C1B1F),
-            inverseOnSurface = Color(0xFFF4EFF4),
-            inversePrimary = tonalPalette.inversePrimary,
-
-            scrim = Color.Black
-        )
-    }
-
-    val expressiveScheme = if (expressiveEnabled) {
-        val boost = if (darkTheme) 0.18f else 0.12f
-        val surfaceBoost = if (darkTheme) 0.08f else 0.05f
-        baseColorScheme.copy(
-            primary = accentColor,
-            secondary = tonalPalette.tertiary,
-            tertiary = tonalPalette.secondary,
-            surfaceVariant = baseColorScheme.surfaceVariant.copy(alpha = 1f),
-            surface = baseColorScheme.surface.copy(alpha = 1f),
-            background = baseColorScheme.background.copy(alpha = 1f),
-            primaryContainer = baseColorScheme.primaryContainer.copy(alpha = 1f),
-            secondaryContainer = baseColorScheme.secondaryContainer.copy(alpha = 1f),
-            tertiaryContainer = baseColorScheme.tertiaryContainer.copy(alpha = 1f),
-        ).let { scheme ->
-
-            scheme.copy(
-                outline = scheme.outline.copy(alpha = 1f - surfaceBoost),
-                outlineVariant = scheme.outlineVariant.copy(alpha = 1f - surfaceBoost),
-                surfaceVariant = scheme.surfaceVariant.copy(alpha = 1f - boost)
-            )
-        }
-    } else {
-        baseColorScheme
-    }
-
-    val typography = if (expressiveEnabled) {
-        buildExpressiveTypography(useFlipperFont = useFlipperFont, fontScale = flipperFontScale)
-    } else {
-        buildAppTypography(useFlipperFont = useFlipperFont, fontScale = flipperFontScale)
-    }
-
-    androidx.compose.runtime.CompositionLocalProvider(
-        LocalExpressiveEnabled provides expressiveEnabled,
-        LocalAnimatedBackgroundEnabled provides animatedBackgroundEnabled
-    ) {
-        val appShapes = Shapes(
-            extraSmall = RoundedCornerShape(14.dp),
-            small = RoundedCornerShape(20.dp),
-            medium = RoundedCornerShape(26.dp),
-            large = RoundedCornerShape(32.dp),
-            extraLarge = RoundedCornerShape(40.dp)
-        )
-        MaterialTheme(
-            colorScheme = expressiveScheme,
-            typography = typography,
-            shapes = if (expressiveEnabled) ExpressiveShapes else appShapes,
-            content = content
-        )
-    }
-}
-
-private data class TonalPalette(
-    val primaryContainer: Color,
-    val onPrimaryContainer: Color,
-    val primaryContainerLight: Color,
-    val onPrimaryContainerLight: Color,
-    val secondary: Color,
-    val secondaryContainer: Color,
-    val onSecondaryContainer: Color,
-    val secondaryContainerLight: Color,
-    val tertiary: Color,
-    val tertiaryContainer: Color,
-    val onTertiaryContainer: Color,
-    val tertiaryContainerLight: Color,
-    val surfaceVariant: Color,
-    val onSurfaceVariant: Color,
-    val surfaceVariantLight: Color,
-    val onSurfaceVariantLight: Color,
-    val surfaceContainerHighest: Color,
-    val surfaceContainerHighestLight: Color,
-    val outline: Color,
-    val outlineVariant: Color,
-    val outlineLight: Color,
-    val outlineVariantLight: Color,
-    val errorContainer: Color,
-    val inversePrimary: Color
-)
-
-private fun generateTonalPalette(accentColor: Color): TonalPalette {
-    val red = accentColor.red
-    val green = accentColor.green
-    val blue = accentColor.blue
-
-    val luminance = (0.299f * red + 0.587f * green + 0.114f * blue)
-
-    val maxColor = maxOf(red, green, blue)
-    val minColor = minOf(red, green, blue)
-    val saturation = if (maxColor > 0f) (maxColor - minColor) / maxColor else 0f
-
-    val hue = when {
-        maxColor == minColor -> 0f
-        maxColor == red -> 60f * (((green - blue) / (maxColor - minColor)) % 6f)
-        maxColor == green -> 60f * (((blue - red) / (maxColor - minColor)) + 2f)
-        else -> 60f * (((red - green) / (maxColor - minColor)) + 4f)
-    }
-
-    fun hslColor(h: Float, s: Float, l: Float, warmth: Float = 0.02f): Color {
-        val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
-        val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
-        val m = l - c / 2f
-
-        val r: Float
-        val g: Float
-        val b: Float
-        when {
-            h < 60f -> { r = c; g = x; b = 0f }
-            h < 120f -> { r = x; g = c; b = 0f }
-            h < 180f -> { r = 0f; g = c; b = x }
-            h < 240f -> { r = 0f; g = x; b = c }
-            h < 300f -> { r = x; g = 0f; b = c }
-            else -> { r = c; g = 0f; b = x }
-        }
-
-        return Color(
-            red = (r + m + warmth).coerceIn(0f, 1f),
-            green = (g + m + warmth * 0.4f).coerceIn(0f, 1f),
-            blue = (b + m).coerceIn(0f, 1f),
-            alpha = 1f
-        )
-    }
-
-    fun Float.coerceFloat(min: Float, max: Float): Float = this.coerceIn(min, max)
-
-    val darkerVariant = hslColor(hue, saturation.coerceFloat(0.2f, 0.9f), (luminance * 0.5f).coerceFloat(0.08f, 0.35f))
-    val lighterVariant = hslColor(hue, (saturation * 0.5f).coerceFloat(0.15f, 0.4f), (luminance + 0.4f).coerceFloat(0.75f, 0.92f))
-    val surfaceVariantDark = hslColor(hue, (saturation * 0.4f).coerceFloat(0.1f, 0.35f), (luminance * 0.18f).coerceFloat(0.06f, 0.12f))
-    val surfaceVariantLight = hslColor(hue, (saturation * 0.15f).coerceFloat(0.04f, 0.12f), (luminance + 0.08f).coerceFloat(0.92f, 0.98f))
-
-    val surfaceContainerHighestDark = hslColor(hue, (saturation * 0.4f).coerceFloat(0.12f, 0.38f), (luminance * 0.22f).coerceFloat(0.08f, 0.15f))
-    val surfaceContainerHighestLight = hslColor(hue, (saturation * 0.12f).coerceFloat(0.06f, 0.15f), (luminance + 0.12f).coerceFloat(0.88f, 0.94f))
-
-    val complementaryHue = (hue + 180f) % 360f
-    val tertiary = hslColor(complementaryHue, (saturation * 0.95f).coerceFloat(0.6f, 1f), (luminance * 1.1f).coerceFloat(0.5f, 0.85f))
-
-    val secondaryHue = (hue + 60f) % 360f
-    val secondary = hslColor(secondaryHue, (saturation * 0.85f).coerceFloat(0.5f, 1f), (luminance * 0.85f).coerceFloat(0.4f, 0.75f))
-
-    val onPrimaryContainer = if (luminance > 0.5f) Color.Black else Color.White
-    val onPrimaryContainerLight = if (luminance > 0.7f) Color.Black else Color.White
-    val onSecondaryContainer = if (luminance > 0.5f) Color.Black else Color.White
-    val onTertiaryContainer = if (luminance > 0.5f) Color.Black else Color.White
-
-    val outlineDark = hslColor(hue, (saturation * 0.4f).coerceFloat(0.1f, 0.3f), (luminance * 0.4f).coerceFloat(0.2f, 0.35f))
-    val outlineLight = hslColor(hue, (saturation * 0.5f).coerceFloat(0.2f, 0.4f), (luminance * 0.7f).coerceFloat(0.5f, 0.6f))
-
-    val inversePrimary = hslColor((hue + 180f) % 360f, saturation, (1f - luminance * 0.5f).coerceFloat(0.4f, 0.8f))
-
-    return TonalPalette(
-        primaryContainer = darkerVariant,
-        onPrimaryContainer = onPrimaryContainer,
-        primaryContainerLight = lighterVariant,
-        onPrimaryContainerLight = onPrimaryContainerLight,
-        secondary = secondary,
-        secondaryContainer = hslColor(secondaryHue, (saturation * 0.5f).coerceFloat(0.2f, 0.4f), (luminance * 0.35f).coerceFloat(0.15f, 0.25f)),
-        onSecondaryContainer = onSecondaryContainer,
-        secondaryContainerLight = hslColor(secondaryHue, (saturation * 0.3f).coerceFloat(0.1f, 0.2f), (luminance + 0.15f).coerceFloat(0.85f, 0.95f)),
-        tertiary = tertiary,
-        tertiaryContainer = hslColor(complementaryHue, (saturation * 0.4f).coerceFloat(0.15f, 0.3f), (luminance * 0.3f).coerceFloat(0.12f, 0.2f)),
-        onTertiaryContainer = onTertiaryContainer,
-        tertiaryContainerLight = hslColor(complementaryHue, (saturation * 0.25f).coerceFloat(0.1f, 0.2f), (luminance + 0.2f).coerceFloat(0.88f, 0.96f)),
-        surfaceVariant = surfaceVariantDark,
-        onSurfaceVariant = hslColor(hue, (saturation * 0.2f).coerceFloat(0.05f, 0.15f), (luminance * 0.6f + 0.25f).coerceFloat(0.55f, 0.8f)),
-        surfaceVariantLight = surfaceVariantLight,
-        onSurfaceVariantLight = hslColor(hue, (saturation * 0.1f).coerceFloat(0.02f, 0.08f), (luminance * 0.3f + 0.3f).coerceFloat(0.45f, 0.6f)),
-        surfaceContainerHighest = surfaceContainerHighestDark,
-        surfaceContainerHighestLight = surfaceContainerHighestLight,
-        outline = outlineDark,
-        outlineVariant = outlineDark.copy(alpha = 0.5f),
-        outlineLight = outlineLight,
-        outlineVariantLight = outlineLight.copy(alpha = 0.5f),
-        errorContainer = hslColor(0f, (saturation * 0.5f).coerceFloat(0.2f, 0.4f), (luminance * 0.2f).coerceFloat(0.08f, 0.15f)),
-        inversePrimary = inversePrimary
-    )
-}
-
-private fun isLightColor(color: Color): Boolean {
-    val luminance = (0.299 * color.red + 0.587 * color.green + 0.114 * color.blue)
-    return luminance > 0.5f
-}
-
-@Composable
-fun GridBackground(modifier: Modifier = Modifier) {
-    val colorScheme = MaterialTheme.colorScheme
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val gridSize = 20f
-        var x = 0f
-        while (x <= size.width) {
-            drawLine(
-                color = colorScheme.primary.copy(alpha = 0.08f),
-                start = androidx.compose.ui.geometry.Offset(x, 0f),
-                end = androidx.compose.ui.geometry.Offset(x, size.height),
-                strokeWidth = 0.5f
-            )
-            x += gridSize
-        }
-        var y = 0f
-        while (y <= size.height) {
-            drawLine(
-                color = colorScheme.primary.copy(alpha = 0.08f),
-                start = androidx.compose.ui.geometry.Offset(0f, y),
-                end = androidx.compose.ui.geometry.Offset(size.width, y),
-                strokeWidth = 0.5f
-            )
-            y += gridSize
-        }
-    }
-}
-
-@Composable
-fun RetroContainer(
-    modifier: Modifier = Modifier,
-    borderWidth: Dp = 2.dp,
-    content: @Composable () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Box(
-        modifier = modifier
-            .border(borderWidth, colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-            .background(colorScheme.surfaceVariant)
-            .padding(12.dp)
-    ) {
-        content()
-    }
-}
-
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     companion object {
         const val EXTRA_NAV_ROUTE = "com.droid.dolphy.extra.NAV_ROUTE"
     }
 
     private val systemThemeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            spamViewModel.refreshSystemTheme()
         }
     }
 
@@ -548,7 +241,41 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(AppLocale.wrap(newBase))
     }
 
+    /** Settings > Interface > Liquid Glass > Advanced > Refresh rate. */
+    private fun applyPreferredRefreshRate(mode: String) {
+        val supportedRates: List<Float> = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display?.supportedModes?.map { it.refreshRate }.orEmpty()
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay?.supportedRefreshRates?.toList().orEmpty()
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+
+        val target = when (mode) {
+            "auto" -> 0f
+            "max" -> supportedRates.maxOrNull() ?: 0f
+            else -> {
+                val requested = mode.toFloatOrNull() ?: return
+                // Ask for the closest rate the display actually supports, so e.g. a 90Hz-only
+                // phone doesn't silently ignore a "120" request; falls back to the raw value
+                // when nothing is reported (some OEMs don't populate supportedRefreshRates).
+                supportedRates.minByOrNull { kotlin.math.abs(it - requested) } ?: requested
+            }
+        }
+
+        try {
+            window.attributes = window.attributes.apply { preferredRefreshRate = target }
+        } catch (e: Exception) {
+            // Some OEM skins throw on unusual preferredRefreshRate values; never crash for this.
+        }
+    }
+
     override fun onDestroy() {
+        PluginManager.dispatchEvent("activity_destroy", this)
+        PluginRuntimeAccess.detach(this)
         super.onDestroy()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
@@ -557,63 +284,50 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    private fun ensureIrdbCopied() {
-    }
 
     private val spamViewModel: SpamViewModel by viewModels { SpamViewModelFactory(application) }
     private val dolphyViewModel: DolphyViewModel by viewModels { DolphyViewModelFactory(application) }
     private val nfcViewModel: NfcViewModel by viewModels { NfcViewModelFactory(application) }
     private val pendingNavRoute = mutableStateOf<String?>(null)
-
-    private val requestBluetoothPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
-        if (permissions.values.any { it }) spamViewModel.onPermissionsGranted() else spamViewModel.onPermissionsDenied()
-    }
+    private val pendingPluginUri = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            try {
-                val crashFile = java.io.File(filesDir, "crash_stack.txt")
-                crashFile.writeText("Thread: ${thread.name}\n${android.util.Log.getStackTraceString(throwable)}")
-            } catch (e: Exception) {
-            }
-            previousHandler?.uncaughtException(thread, throwable)
-        }
-
+        PluginRuntimeAccess.attach(this)
+        PluginManager.dispatchEvent("activity_create", this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
 
         DolphyRepository.initializeNewUser(applicationContext)
+        spamViewModel.maybeAutoEnablePerformanceMode()
+        UsbIrManager.init(this)
 
-        requestPermissions()
+        val openedPluginUri = pluginUriFromIntent(intent)
         nfcViewModel.handleNfcIntent(intent)
         pendingNavRoute.value = intent.getStringExtra(EXTRA_NAV_ROUTE)
+        pendingPluginUri.value = openedPluginUri
 
         window.decorView.post {
             IrRepository.warmIndexInBackground(applicationContext)
-            window.decorView.postDelayed({
-                requestShizukuPermissionOnLaunch()
-                requestRootOnLaunch()
-            }, 2500L)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val filter = IntentFilter().apply {
                 addAction("android.intent.action.ACTION_CONFIGURATION_CHANGED")
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(systemThemeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(systemThemeReceiver, filter)
-            }
+            ContextCompat.registerReceiver(this, systemThemeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
 
         setContent {
+            val liquidGlassRefreshRateMode by spamViewModel.liquidGlassRefreshRate.collectAsState()
+            LaunchedEffect(liquidGlassRefreshRateMode) {
+                applyPreferredRefreshRate(liquidGlassRefreshRateMode)
+            }
+
             val quickStartup by spamViewModel.quickStartupEnabled.collectAsState()
             var showSplash by remember { mutableStateOf(!quickStartup) }
             val isDarkTheme by spamViewModel.isDarkTheme.collectAsState()
@@ -624,6 +338,8 @@ class MainActivity : ComponentActivity() {
             val flipperFontScale by spamViewModel.flipperFontScale.collectAsState()
             val animatedBackgroundEnabled by spamViewModel.animatedBackgroundEnabled.collectAsState()
             val expressiveEnabled by spamViewModel.expressiveEnabled.collectAsState()
+            val uiScale by spamViewModel.uiScale.collectAsState()
+            val performanceModeEnabled by spamViewModel.performanceModeEnabled.collectAsState()
 
             DolphyTheme(
                 darkTheme = isDarkTheme,
@@ -631,16 +347,21 @@ class MainActivity : ComponentActivity() {
                 isAdaptiveColor = isAdaptiveColor,
                 useFlipperFont = flipperFontEnabled,
                 flipperFontScale = flipperFontScale,
-                animatedBackgroundEnabled = animatedBackgroundEnabled,
-                expressiveEnabled = expressiveEnabled
+                uiScale = uiScale,
+                animatedBackgroundEnabled = animatedBackgroundEnabled && !performanceModeEnabled,
+                expressiveEnabled = expressiveEnabled && !performanceModeEnabled
             ) {
                 val backgroundColor = MaterialTheme.colorScheme.background
 
                 SideEffect {
-                    window.statusBarColor = android.graphics.Color.TRANSPARENT
-                    window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    window.statusBarColor = backgroundColor.toArgb()
+                    window.navigationBarColor = backgroundColor.toArgb()
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         window.isNavigationBarContrastEnforced = false
+                    }
+                    WindowInsetsControllerCompat(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !isDarkTheme
+                        isAppearanceLightNavigationBars = !isDarkTheme
                     }
                 }
 
@@ -649,77 +370,45 @@ class MainActivity : ComponentActivity() {
                         onSplashComplete = { showSplash = false }
                     )
                 } else {
-                    MainScreen(spamViewModel, dolphyViewModel, nfcViewModel, pendingNavRoute)
+                    MainScreen(spamViewModel, dolphyViewModel, nfcViewModel, pendingNavRoute, pendingPluginUri)
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        UsbIrManager.scanDevices()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         nfcViewModel.handleNfcIntent(intent)
         pendingNavRoute.value = intent.getStringExtra(EXTRA_NAV_ROUTE)
+        pluginUriFromIntent(intent)?.let { pendingPluginUri.value = it }
     }
 
-    private fun requestPermissions() {
-        val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.BLUETOOTH_ADVERTISE,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            )
-        } else {
-            arrayOf(Manifest.permission.BLUETOOTH, Manifest.permission.BLUETOOTH_ADMIN, Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        requestBluetoothPermissionLauncher.launch(requiredPermissions)
-    }
-
-
-
-
-
-    private fun requestShizukuPermissionOnLaunch() {
-        val tryRequest = Runnable {
-            try {
-                if (!Shizuku.pingBinder()) return@Runnable
-                if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                    Shizuku.requestPermission(PluginManager.SHIZUKU_REQUEST_CODE)
-                }
-            } catch (e: Exception) {
-                Log.w("MainActivity", "Shizuku permission request failed", e)
+    private fun pluginUriFromIntent(intent: Intent): String? {
+        if (intent.action != Intent.ACTION_VIEW) return null
+        val uri = intent.data ?: return null
+        val name = runCatching {
+            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
             }
+        }.getOrNull()
+        val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+        val accepted = name?.endsWith(".dolphyplugin", true) == true ||
+            uri.path?.endsWith(".dolphyplugin", true) == true ||
+            mime.equals("application/x-dolphy-plugin", true)
+        if (!accepted) return null
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        try {
-            if (Shizuku.pingBinder()) {
-                tryRequest.run()
-            } else {
-                Shizuku.addBinderReceivedListenerSticky(object : Shizuku.OnBinderReceivedListener {
-                    override fun onBinderReceived() {
-                        try {
-                            Shizuku.removeBinderReceivedListener(this)
-                        } catch (_: Exception) {
-                        }
-                        tryRequest.run()
-                    }
-                })
-            }
-        } catch (e: Exception) {
-            Log.w("MainActivity", "Shizuku not available on launch", e)
-        }
+        return uri.toString()
     }
 
-
-    private fun requestRootOnLaunch() {
-        Thread({
-            try {
-                val (code, out) = RootUtils.executeRootCommand("id")
-                Log.i("MainActivity", "Root probe: code=$code out=${out.take(80)}")
-            } catch (e: Exception) {
-                Log.w("MainActivity", "Root probe failed", e)
-            }
-        }, "root-probe").start()
-    }
 
 }
 
@@ -728,13 +417,24 @@ fun MainScreen(
     spamViewModel: SpamViewModel,
     dolphyViewModel: DolphyViewModel,
     nfcViewModel: NfcViewModel,
-    pendingNavRoute: MutableState<String?>
+    pendingNavRoute: MutableState<String?>,
+    pendingPluginUri: MutableState<String?>,
 ) {
     val navController = rememberNavController()
     val expressiveEnabled by spamViewModel.expressiveEnabled.collectAsState()
     val lastSeenVersion by spamViewModel.lastSeenVersion.collectAsState()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    var activePluginUri by rememberSaveable { mutableStateOf(pendingPluginUri.value) }
+
+    LaunchedEffect(pendingPluginUri.value) {
+        val uri = pendingPluginUri.value ?: return@LaunchedEffect
+        activePluginUri = uri
+        navController.navigate("plugin_preview") {
+            launchSingleTop = true
+        }
+        pendingPluginUri.value = null
+    }
 
     val currentVersion = remember {
         runCatching {
@@ -744,15 +444,19 @@ fun MainScreen(
 
 
     if (lastSeenVersion != currentVersion) {
-        WelcomeDialog(
-            onDismiss = { spamViewModel.completeWelcomeDialog() },
-            onSubscribe = {
-                runCatching { uriHandler.openUri("https://t.me/Dolphy_app_official") }
-            },
-            onSupport = {
-                runCatching { uriHandler.openUri("https://yoomoney.ru/fundraise/1GT6KC59M2D.260402") }
-            }
-        )
+        if (currentVersion == "2.5") {
+            PluginSystemWarningDialog(onConfirm = { spamViewModel.completeWelcomeDialog() })
+        } else {
+            WelcomeDialog(
+                onDismiss = { spamViewModel.completeWelcomeDialog() },
+                onSubscribe = {
+                    runCatching { uriHandler.openUri("https://t.me/Dolphy_app_official") }
+                },
+                onSupport = {
+                    runCatching { uriHandler.openUri("https://yoomoney.ru/fundraise/1GT6KC59M2D.260402") }
+                }
+            )
+        }
     }
 
     NavHost(
@@ -766,7 +470,14 @@ fun MainScreen(
         composable("main_scaffold") { MainScaffold(spamViewModel, dolphyViewModel, nfcViewModel, navController, pendingNavRoute) }
         composable("accent_color") { AccentColorScreen(spamViewModel) { navController.popBackStack() } }
         composable("theme_mode") { ThemeModeScreen(spamViewModel) { navController.popBackStack() } }
+        composable("plugin_preview") {
+            PluginPreviewScreen(activePluginUri) { navController.popBackStack() }
+        }
     }
+    val safeModeNotice by PluginManager.safeModeNotice.collectAsState()
+    if (safeModeNotice) PluginSafeModeSheet()
+    com.droid.dolphy.plugin.ui.PluginDownloadPermissionHost()
+    DolphyToastHost()
 }
 
 
@@ -783,7 +494,51 @@ fun MainScaffold(
     val isDarkTheme by spamViewModel.isDarkTheme.collectAsState()
     val accentColor = MaterialTheme.colorScheme.primary
     val animatedBackgroundEnabled by spamViewModel.animatedBackgroundEnabled.collectAsState()
+    val performanceModeEnabled by spamViewModel.performanceModeEnabled.collectAsState()
     val expressiveEnabled by spamViewModel.expressiveEnabled.collectAsState()
+    val liquidGlassEnabled by spamViewModel.liquidGlassEnabled.collectAsState()
+    val liquidGlassButtons by spamViewModel.liquidGlassButtons.collectAsState()
+    val liquidGlassTopBars by spamViewModel.liquidGlassTopBars.collectAsState()
+    val liquidGlassNav by spamViewModel.liquidGlassNav.collectAsState()
+    val liquidGlassEffectsQuality by spamViewModel.liquidGlassEffectsQuality.collectAsState()
+    val liquidGlassEffectsResolution by spamViewModel.liquidGlassEffectsResolution.collectAsState()
+    val liquidGlassRoundness by spamViewModel.liquidGlassRoundness.collectAsState()
+    val liquidGlassButtonRoundness by spamViewModel.liquidGlassButtonRoundness.collectAsState()
+    val liquidGlassDropletLook by spamViewModel.liquidGlassDropletLook.collectAsState()
+    val liquidGlassBlur by spamViewModel.liquidGlassBlur.collectAsState()
+    val liquidGlassRefractionHeight by spamViewModel.liquidGlassRefractionHeight.collectAsState()
+    val liquidGlassRefractionStrength by spamViewModel.liquidGlassRefractionStrength.collectAsState()
+    val liquidGlassSurfaceOpacity by spamViewModel.liquidGlassSurfaceOpacity.collectAsState()
+    val liquidGlassChromaticDispersion by spamViewModel.liquidGlassChromaticDispersion.collectAsState()
+    val liquidGlassStyle = remember(
+        liquidGlassEffectsQuality,
+        liquidGlassEffectsResolution,
+        liquidGlassRoundness,
+        liquidGlassButtonRoundness,
+        liquidGlassDropletLook,
+        liquidGlassBlur,
+        liquidGlassRefractionHeight,
+        liquidGlassRefractionStrength,
+        liquidGlassSurfaceOpacity,
+        liquidGlassChromaticDispersion,
+    ) {
+        LiquidGlassStyle(
+            effectsQuality = liquidGlassEffectsQuality,
+            effectsResolution = liquidGlassEffectsResolution,
+            roundness = liquidGlassRoundness,
+            buttonRoundness = liquidGlassButtonRoundness,
+            dropletLook = liquidGlassDropletLook,
+            blurDp = liquidGlassBlur,
+            refractionHeightDp = liquidGlassRefractionHeight,
+            refractionStrengthDp = liquidGlassRefractionStrength,
+            surfaceOpacity = liquidGlassSurfaceOpacity,
+            chromaticDispersion = liquidGlassChromaticDispersion,
+        )
+    }
+    val fabDestinationRoute by spamViewModel.fabDestinationRoute.collectAsState()
+    val fabEnabled by spamViewModel.fabEnabled.collectAsState()
+    val functionDestinations = functionDestinationSections().flatMap { it.second }
+    val fabDestination = functionDestinations.firstOrNull { it.route == fabDestinationRoute }
 
     LaunchedEffect(nfcViewModel) {
         nfcViewModel.openResultEvents.collect { id ->
@@ -805,29 +560,91 @@ fun MainScaffold(
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route.orEmpty()
     val visibleRoute = currentRoute.ifEmpty { "bluetooth" }
+    val sectionTopBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val appStyleMode by spamViewModel.appStyleMode.collectAsState()
+
+    LaunchedEffect(visibleRoute) {
+        sectionTopBarScrollBehavior.state.heightOffset = 0f
+        sectionTopBarScrollBehavior.state.contentOffset = 0f
+        PluginManager.dispatchEvent("navigation", visibleRoute)
+    }
 
     val bluetoothSelected = visibleRoute == "bluetooth" || visibleRoute.startsWith("ble_section/")
     val settingsSelected = isSettingsSectionRoute(visibleRoute)
     val otherSelected = isOtherSectionRoute(visibleRoute)
+    val usesCollapsingTopBar = visibleRoute !in setOf(
+        "bluetooth",
+        "settings",
+        "other",
+        "ir_storm",
+        "other/ir_storm",
+        "ir_jammer",
+        "other/ir_jammer",
+        "plugin_manager",
+        "other/plugin_manager",
+        "plugin_security",
+        "other/plugin_security",
+        "plugin_about",
+        "other/plugin_about",
+        "customize_animations",
+    ) && !visibleRoute.startsWith("ble_section/") && !visibleRoute.startsWith("plugin_")
 
     fun navigateToSectionRoot(route: String) {
         if (currentRoute == route) return
-        val popped = screenNavController.popBackStack(route, false)
-        if (!popped) {
-            screenNavController.navigate(route) {
-                popUpTo(screenNavController.graph.startDestinationId) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
+        vibrate(context)
+        screenNavController.navigate(route) {
+            popUpTo(screenNavController.graph.startDestinationId) {
+                saveState = true
             }
+            launchSingleTop = true
+            restoreState = true
         }
     }
 
+    val contentBackdrop = rememberLayerBackdrop()
+    var bottomBarHeight by remember { mutableIntStateOf(0) }
+    val scaffoldDensity = LocalDensity.current
+    val keyboardVisible = WindowInsets.ime.getBottom(scaffoldDensity) > 0
+    val showBottomBar = appStyleMode != 1 && !keyboardVisible
+    val bottomBarSpace = with(scaffoldDensity) { bottomBarHeight.toDp() }
+
+    // Buttons, title pills etc. are scattered throughout the screens that `contentBackdrop`
+    // itself captures (almost every screen in the NavHost draws at least one of them). Letting
+    // them show that same captured layer through themselves is a circular capture - the layer
+    // would need to contain a replay of itself - which crashes HWUI with a RenderNode stack
+    // overflow. They get an empty backdrop instead: still a real glass surface (vibrancy, tint,
+    // capsule shape, shimmer highlight), just without background blur-through.
+    val controlsBackdrop: Backdrop? =
+        if (liquidGlassEnabled) com.kyant.backdrop.backdrops.emptyBackdrop() else null
+
+    // The bottom navigation bar is drawn as a sibling *after* the captured content (not inside
+    // it), so it can safely show the real `contentBackdrop` through itself without that cycle.
+    val navBackdrop: Backdrop? = if (liquidGlassEnabled) contentBackdrop else null
+
+    CompositionLocalProvider(
+        LocalLiquidGlassEnabled provides liquidGlassEnabled,
+        LocalLiquidGlassButtons provides liquidGlassButtons,
+        LocalLiquidGlassTopBars provides liquidGlassTopBars,
+        LocalLiquidGlassNav provides liquidGlassNav,
+        LocalLiquidGlassBackdrop provides controlsBackdrop,
+        LocalLiquidGlassContentBackdrop provides navBackdrop,
+        LocalLiquidGlassStyle provides liquidGlassStyle,
+        LocalSectionTopBarScrollBehavior provides null,
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        if (animatedBackgroundEnabled) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .then(
+                    if (liquidGlassEnabled) Modifier.layerBackdrop(contentBackdrop) else Modifier
+                )
+        ) {
+        if (animatedBackgroundEnabled && !performanceModeEnabled) {
             MatrixIconField(
                 modifier = Modifier
                     .matchParentSize()
@@ -847,11 +664,24 @@ fun MainScaffold(
             )
         }
 
+        val density = LocalDensity.current
+        val bottomBlurHeight = with(density) { (bottomBarSpace + 40.dp).toPx() }
+
         NavHost(
             navController = screenNavController,
-            startDestination = "bluetooth",
-            modifier = Modifier
-                .fillMaxSize(),
+            startDestination = if (appStyleMode == 1) "other" else "bluetooth",
+            modifier = Modifier.fillMaxSize()
+                .then(
+                    if (showBottomBar && !performanceModeEnabled)
+                        Modifier.progressiveBlur(
+                            blurRadius = 40f,
+                            height = bottomBlurHeight,
+                            direction = BlurDirection.BOTTOM,
+                        )
+                    else Modifier
+                )
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                .imePadding(),
             enterTransition = {
                 rootSectionEnterTransition(
                     initialRoute = initialState.destination.route.orEmpty(),
@@ -906,6 +736,22 @@ fun MainScaffold(
                     accentColor = accent
                 )
             }
+            composable("ble_spam_screen") {
+                BleSpamFullScreen(
+                    viewModel = spamViewModel,
+                    navController = screenNavController,
+                    onBack = { screenNavController.popBackStack() }
+                )
+            }
+            composable("bond_spam_screen") {
+                BondSpamScreen(
+                    viewModel = spamViewModel,
+                    onBack = { screenNavController.popBackStack() }
+                )
+            }
+            composable("customize_animations") {
+                CustomizeAnimationsScreen(onBack = { screenNavController.popBackStack() })
+            }
 
             composable("network_diagnostic_hub") { NetworkDiagnosticHubScreen(screenNavController) }
             composable("other/network_diagnostic_hub") { NetworkDiagnosticHubScreen(screenNavController) }
@@ -917,6 +763,10 @@ fun MainScaffold(
             composable("other/lan_camera_scan") { CameraNetworkScanScreen(screenNavController) }
             composable("lan_camera_results") { CameraNetworkResultsScreen(screenNavController) }
             composable("other/lan_camera_results") { CameraNetworkResultsScreen(screenNavController) }
+            composable("my_cam") { MyCamScreen(screenNavController) }
+            composable("other/my_cam") { MyCamScreen(screenNavController) }
+            composable("wifi_print") { WifiPrintScreen(screenNavController) }
+            composable("other/wifi_print") { WifiPrintScreen(screenNavController) }
             composable("smarttv_cast") { SmartTvCastScreen(screenNavController) }
             composable("other/smarttv_cast") { SmartTvCastScreen(screenNavController) }
 
@@ -925,7 +775,11 @@ fun MainScaffold(
                 val section = bleSectionFromRoute(sectionRoute) ?: return@composable
                 BleSectionScreen(
                     section = section,
-                    onBack = { screenNavController.popBackStack("bluetooth", false) }
+                    onBack = {
+                        if (!screenNavController.popBackStack()) {
+                            screenNavController.navigateUp()
+                        }
+                    }
                 )
             }
             composable("nfc_tools") { NfcToolsScreen(screenNavController) }
@@ -974,8 +828,6 @@ fun MainScaffold(
                 val id = backStackEntry.arguments?.getString("id")?.toLongOrNull() ?: return@composable
                 NfcResultScreen(screenNavController, nfcViewModel, id)
             }
-            composable("nfc_master_key") { NfcMasterKeyScreen(screenNavController, nfcViewModel) }
-            composable("other/nfc_master_key") { NfcMasterKeyScreen(screenNavController, nfcViewModel) }
             composable("nfc_audio_spoofer") {
                 val accentColor = MaterialTheme.colorScheme.primary
                 NfcAudioSpooferScreen(screenNavController, accentColor = accentColor)
@@ -994,23 +846,15 @@ fun MainScaffold(
             composable("other/dolphy_chat") {
                 com.droid.dolphy.chat.GlobalChatScreen(screenNavController)
             }
-            composable("other/dolphy_chat_main/{userName}") { backStackEntry ->
-                val userName = backStackEntry.arguments?.getString("userName") ?: return@composable
-                com.droid.dolphy.chat.DolphyChatMainScreen(userName, screenNavController)
-            }
             composable("other/dolphy_chat_global") {
                 com.droid.dolphy.chat.GlobalChatScreen(screenNavController)
             }
-            composable("other/dolphy_chat_conversation/{userId}/{userName}") { backStackEntry ->
-                val userId = backStackEntry.arguments?.getString("userId") ?: return@composable
-                val userName = backStackEntry.arguments?.getString("userName") ?: return@composable
-                com.droid.dolphy.chat.DolphyChatConversationScreen(userId, userName, screenNavController)
-            }
-
             composable("ir_tv_home") { IRTvHome(screenNavController) }
             composable("other/ir_tv_home") { IRTvHome(screenNavController) }
             composable("ir_flipper_home") { IRFlipperHome(screenNavController) }
             composable("other/ir_flipper_home") { IRFlipperHome(screenNavController) }
+            composable("ir_favorites") { IrFavoritesScreen(screenNavController) }
+            composable("other/ir_favorites") { IrFavoritesScreen(screenNavController) }
             composable("user_ir_remotes") { UserIrRemotesScreen(screenNavController) }
             composable("other/user_ir_remotes") { UserIrRemotesScreen(screenNavController) }
             composable("user_ir_remote/{remoteId}") { backStackEntry ->
@@ -1103,6 +947,9 @@ fun MainScaffold(
             }
             composable("audio_scanner") { AudioScannerScreen(screenNavController) }
             composable("other/audio_scanner") { AudioScannerScreen(screenNavController) }
+            composable("other/scooter_hack") {
+                com.droid.dolphy.scooter.ScooterHackScreen(screenNavController)
+            }
             composable("nrf_scanner") {
                 val context = LocalContext.current
                 com.droid.dolphy.nrf.NrfScannerScreen(context, screenNavController)
@@ -1164,6 +1011,18 @@ fun MainScaffold(
                 PluginManagerScreen(navController = screenNavController)
             }
 
+            composable("plugin_store") {
+                com.droid.dolphy.plugin.store.PluginStoreScreen(navController = screenNavController)
+            }
+
+            composable("plugin_store_detail") {
+                com.droid.dolphy.plugin.store.PluginStoreDetailScreen(navController = screenNavController)
+            }
+
+            composable("plugin_security") {
+                com.droid.dolphy.plugin.ui.PluginSecurityScreen(navController = screenNavController)
+            }
+
             composable("plugin_about") {
                 PluginAboutScreen(navController = screenNavController)
             }
@@ -1171,21 +1030,403 @@ fun MainScaffold(
             composable("plugin_install_helper") {
                 PluginManagerScreen(navController = screenNavController)
             }
+            composable("plugin_file_preview") {
+                val pluginPreviewUri = screenNavController.previousBackStackEntry
+                    ?.savedStateHandle
+                    ?.get<String>("plugin_preview_uri")
+                PluginPreviewScreen(pluginPreviewUri) {
+                    screenNavController.popBackStack()
+                }
+            }
+        }
+        PluginScreenExtensionHost(visibleRoute, screenNavController)
         }
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+        AnimatedVisibility(
+            visible = showBottomBar,
+            enter = slideInVertically(
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
+                initialOffsetY = { it },
+            ) + fadeIn(animationSpec = tween(220)),
+            exit = slideOutVertically(
+                animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium),
+                targetOffsetY = { it },
+            ) + fadeOut(animationSpec = tween(150)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .onSizeChanged { bottomBarHeight = it.height }
         ) {
-            ExpressiveFloatingToolbar(
-                accentColor = accentColor,
-                bluetoothSelected = bluetoothSelected,
-                otherSelected = otherSelected,
-                settingsSelected = settingsSelected,
-                onBluetoothClick = { navigateToSectionRoot("bluetooth") },
-                onOtherClick = { navigateToSectionRoot("other") },
-                onSettingsClick = { navigateToSectionRoot("settings") }
+            PluginSurfaceExtensionHost("bottom_bar", screenNavController) {
+                DolphyUnifiedBottomBar(
+                    bluetoothSelected = bluetoothSelected,
+                    modulesSelected = otherSelected,
+                    settingsSelected = settingsSelected,
+                    onBluetoothClick = { navigateToSectionRoot("bluetooth") },
+                    onModulesClick = { navigateToSectionRoot("other") },
+                    onSettingsClick = { navigateToSectionRoot("settings") },
+                    fabIcon = fabDestination?.icon ?: Icons.Default.Extension,
+                    fabTitle = fabDestination?.title ?: stringResource(R.string.nav_modules),
+                    onFabClick = {
+                        if (fabDestination == null) {
+                            navigateToSectionRoot("other")
+                        } else {
+                            openFunctionDestination(fabDestination, screenNavController, context)
+                        }
+                    },
+                    fabEnabled = fabEnabled,
+                )
+            }
+        }
+
+        val showUsbPopup by UsbIrManager.showPopup.collectAsState()
+        val isUsbConnected by UsbIrManager.isConnected.collectAsState()
+        val usbDongleName by UsbIrManager.connectedDeviceName.collectAsState()
+
+        if (showUsbPopup && isUsbConnected) {
+            UsbIrConnectedBottomSheet(
+                deviceName = usbDongleName,
+                onDismiss = { dontShowAgain ->
+                    UsbIrManager.dismissPopup(dontShowAgain)
+                }
+            )
+        }
+    }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UsbIrConnectedBottomSheet(
+    deviceName: String?,
+    onDismiss: (dontShowAgain: Boolean) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var dontShowAgain by remember { mutableStateOf(false) }
+    val accentColor = MaterialTheme.colorScheme.primary
+
+    ModalBottomSheet(
+        onDismissRequest = { onDismiss(dontShowAgain) },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(top = 8.dp, bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = accentColor.copy(alpha = 0.15f),
+                modifier = Modifier.size(68.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Usb,
+                        contentDescription = "USB",
+                        tint = accentColor,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.usb_ir_connected_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+
+            Text(
+                text = deviceName ?: stringResource(R.string.usb_ir_connected_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { dontShowAgain = !dontShowAgain }
+                    .padding(vertical = 4.dp, horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = dontShowAgain,
+                    onCheckedChange = { dontShowAgain = it },
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = accentColor,
+                        checkmarkColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    )
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.dont_show_again),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            DolphyButton(
+                onClick = { onDismiss(dontShowAgain) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = "OK",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+private data class DolphyNavigationItem(
+    val title: String,
+    val icon: ImageVector,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun DolphyUnifiedBottomBar(
+    bluetoothSelected: Boolean,
+    modulesSelected: Boolean,
+    settingsSelected: Boolean,
+    onBluetoothClick: () -> Unit,
+    onModulesClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    fabIcon: ImageVector,
+    fabTitle: String,
+    onFabClick: () -> Unit,
+    fabEnabled: Boolean = true,
+) {
+    // The nav bar sits outside the captured content (see MainScaffold), so it uses the real,
+    // blur-through backdrop rather than LocalLiquidGlassBackdrop (which in-content buttons use
+    // and which is intentionally empty to avoid a circular capture).
+    val liquidBackdrop = LocalLiquidGlassContentBackdrop.current
+    if (isLiquidGlassNavChrome() && liquidBackdrop != null) {
+        LiquidGlassBottomNavigation(
+            backdrop = liquidBackdrop,
+            bluetoothSelected = bluetoothSelected,
+            otherSelected = modulesSelected,
+            settingsSelected = settingsSelected,
+            onBluetoothClick = onBluetoothClick,
+            onOtherClick = onModulesClick,
+            onSettingsClick = onSettingsClick,
+        )
+        return
+    }
+
+    val items = listOf(
+        DolphyNavigationItem(stringResource(R.string.nav_bluetooth), Icons.Default.Bluetooth, bluetoothSelected, onBluetoothClick),
+        DolphyNavigationItem(stringResource(R.string.nav_modules), Icons.Default.Extension, modulesSelected, onModulesClick),
+        DolphyNavigationItem(stringResource(R.string.nav_settings), Icons.Default.Settings, settingsSelected, onSettingsClick),
+    )
+    val selectedIndex = items.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
+
+    var itemLefts by remember { mutableStateOf(listOf(0f, 0f, 0f)) }
+    var itemWidths by remember { mutableStateOf(listOf(0f, 0f, 0f)) }
+    val allMeasured = itemWidths.all { it > 0f }
+
+    fun itemCenterX(i: Int): Float = itemLefts[i] + itemWidths[i] / 2f
+
+    val pillCenterPx by animateFloatAsState(
+        targetValue = itemCenterX(selectedIndex),
+        animationSpec = if (allMeasured) spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow) else snap(),
+        label = "nav_pill_center",
+    )
+    val pillWidthPx by animateFloatAsState(
+        targetValue = itemWidths[selectedIndex],
+        animationSpec = if (allMeasured) spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow) else snap(),
+        label = "nav_pill_width",
+    )
+    val coveredIndex = if (allMeasured) {
+        items.indices.minByOrNull { abs(itemCenterX(it) - pillCenterPx) }
+    } else {
+        null
+    }
+
+    val pillColor = MaterialTheme.colorScheme.primaryFixed
+    val onPillColor = MaterialTheme.colorScheme.onPrimaryFixed
+    val offPillColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 16.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val contentRow: @Composable () -> Unit = {
+            Row(
+                modifier = Modifier
+                    .drawBehind {
+                        if (allMeasured && pillWidthPx > 0f) {
+                            drawRoundRect(
+                                color = pillColor,
+                                topLeft = Offset(pillCenterPx - pillWidthPx / 2f, 0f),
+                                size = Size(pillWidthPx, size.height),
+                                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                            )
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                items.forEachIndexed { index, item ->
+                    val tint by animateColorAsState(
+                        targetValue = if (index == coveredIndex) onPillColor else offPillColor,
+                        animationSpec = spring(dampingRatio = 1f, stiffness = 500f),
+                        label = "bottom_bar_tint_$index",
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+
+                            ) {
+                                item.onClick()
+                            }
+                            .onGloballyPositioned { coords ->
+                                itemLefts = itemLefts.toMutableList().also { it[index] = coords.positionInParent().x }
+                                itemWidths = itemWidths.toMutableList().also { it[index] = coords.size.width.toFloat() }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.title,
+                            tint = tint,
+                        )
+                        AnimatedVisibility(
+                            visible = index == selectedIndex,
+                            enter = fadeIn(tween(180)) + expandHorizontally(
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                                expandFrom = Alignment.Start,
+                            ),
+                            exit = fadeOut(tween(120)) + shrinkHorizontally(
+                                animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium),
+                                shrinkTowards = Alignment.Start,
+                            ),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.size(8.dp))
+                                Text(
+                                    text = item.title,
+                                    color = tint,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (fabEnabled) {
+            HorizontalFloatingToolbar(
+                expanded = true,
+                floatingActionButton = {
+                    FloatingToolbarDefaults.VibrantFloatingActionButton(
+                        onClick = onFabClick,
+                        containerColor = MaterialTheme.colorScheme.primaryFixed,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryFixed,
+                    ) {
+                        Icon(
+                            imageVector = fabIcon,
+                            contentDescription = fabTitle,
+                        )
+                    }
+                },
+                modifier = Modifier.widthIn(max = 480.dp),
+                colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+                    toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+                content = { contentRow() }
+            )
+        } else {
+            HorizontalFloatingToolbar(
+                expanded = true,
+                modifier = Modifier.widthIn(max = 480.dp),
+                colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+                    toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+                content = { contentRow() }
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun LiquidGlassBottomNavigation(
+    backdrop: Backdrop,
+    bluetoothSelected: Boolean,
+    otherSelected: Boolean,
+    settingsSelected: Boolean,
+    onBluetoothClick: () -> Unit,
+    onOtherClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+) {
+    val selectedTabIndex = when {
+        bluetoothSelected -> 0
+        otherSelected -> 1
+        settingsSelected -> 2
+        else -> 0
+    }
+    val iconTint = MaterialTheme.colorScheme.primary
+
+    LiquidBottomTabs(
+        selectedTabIndex = { selectedTabIndex },
+        onTabSelected = { index ->
+            when (index) {
+                0 -> onBluetoothClick()
+                1 -> onOtherClick()
+                2 -> onSettingsClick()
+            }
+        },
+        backdrop = backdrop,
+        tabsCount = 3,
+        barHeight = 64.dp,
+        modifier = Modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 48.dp, vertical = 12.dp)
+            .fillMaxWidth(),
+    ) {
+        LiquidBottomTab(onClick = onBluetoothClick) {
+            Icon(
+                imageVector = Icons.Default.Bluetooth,
+                contentDescription = "Bluetooth",
+                tint = iconTint,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+        LiquidBottomTab(onClick = onOtherClick) {
+            Icon(
+                imageVector = Icons.Default.Extension,
+                contentDescription = "Other",
+                tint = iconTint,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+        LiquidBottomTab(onClick = onSettingsClick) {
+            Icon(
+                imageVector = Icons.Default.Settings,
+                contentDescription = "Settings",
+                tint = iconTint,
+                modifier = Modifier.size(26.dp),
             )
         }
     }
@@ -1202,9 +1443,12 @@ private fun rootSectionIndex(route: String): Int? {
 
 private fun isSettingsSectionRoute(route: String): Boolean {
 
-    if (route == "plugin_manager" ||
+    if (route == "plugin_manager" || route == "plugin_security" ||
         route == "plugin_about" ||
-        route == "plugin_install_helper"
+        route == "plugin_install_helper" ||
+        route == "plugin_store" ||
+        route == "plugin_store_detail" ||
+        route == "customize_animations"
     ) {
         return true
     }
@@ -1214,51 +1458,49 @@ private fun isSettingsSectionRoute(route: String): Boolean {
 }
 
 
+private val OTHER_ROUTE_PREFIXES = setOf(
+    "nfc_tools",
+    "nfc_erase",
+    "nfc_write_menu",
+    "nfc_write_contact",
+    "nfc_write_wait",
+    "nfc_write_form/",
+    "nfc_wait",
+    "nfc_history",
+    "nfc_emulator_list",
+    "nfc_emulator_run/",
+    "nfc_result/",
+    "nfc_trolls",
+    "audio_scanner",
+    "bt_audio_stress_scan",
+    "bt_audio_stress_run",
+    "network_diagnostic_hub",
+    "bluetooth_whisperpair",
+    "qr_tools",
+    "qr_audio_spoofer",
+    "ir_tv_home",
+    "ir_flipper_home",
+    "ir_favorites",
+    "user_ir_remotes",
+    "user_ir_remote/",
+    "ir_storm",
+    "ir_jammer",
+    "universal_remotes_home",
+    "universal_remote/",
+    "tv_brand/",
+    "tv_remote/",
+    "flipper_cat/",
+    "flipper_brand/",
+    "flipper_remote/"
+)
+
 private fun isOtherSectionRoute(route: String): Boolean {
     if (route == "other" || route.startsWith("other/")) return true
-
     if (route.startsWith("plugin/")) return true
-
-    if (route == "plugin_manager" || route == "plugin_about" || route == "plugin_install_helper") {
+    if (route == "plugin_manager" || route == "plugin_security" || route == "plugin_about" || route == "plugin_install_helper" || route == "plugin_store" || route == "plugin_store_detail") {
         return false
     }
-
-    val otherRoutePrefixes = listOf(
-        "nfc_tools",
-        "nfc_erase",
-        "nfc_write_menu",
-        "nfc_write_contact",
-        "nfc_write_wait",
-        "nfc_write_form/",
-        "nfc_wait",
-        "nfc_history",
-        "nfc_emulator_list",
-        "nfc_emulator_run/",
-        "nfc_result/",
-        "nfc_trolls",
-        "audio_scanner",
-        "bt_audio_stress_scan",
-        "bt_audio_stress_run",
-        "network_diagnostic_hub",
-        "bluetooth_whisperpair",
-        "qr_tools",
-        "qr_audio_spoofer",
-        "ir_tv_home",
-        "ir_flipper_home",
-        "user_ir_remotes",
-        "user_ir_remote/",
-        "ir_storm",
-        "ir_jammer",
-        "universal_remotes_home",
-        "universal_remote/",
-        "tv_brand/",
-        "tv_remote/",
-        "flipper_cat/",
-        "flipper_brand/",
-        "flipper_remote/"
-    )
-
-    return otherRoutePrefixes.any { prefix ->
+    return OTHER_ROUTE_PREFIXES.any { prefix ->
         route == prefix.removeSuffix("/") || route.startsWith(prefix)
     }
 }
@@ -1271,12 +1513,14 @@ private fun rootSectionEnterTransition(
     val targetIndex = rootSectionIndex(targetRoute) ?: return null
     if (initialIndex == targetIndex) return null
 
-    return slideInHorizontally(
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-        initialOffsetX = { fullWidth ->
-            if (targetIndex > initialIndex) fullWidth else -fullWidth
-        }
-    ) + fadeIn(animationSpec = tween(durationMillis = 180))
+    return fadeIn(animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing)) +
+        slideInHorizontally(
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            initialOffsetX = { fullWidth ->
+                val dir = if (targetIndex > initialIndex) 1 else -1
+                dir * (fullWidth / 10)
+            }
+        )
 }
 
 private fun rootSectionExitTransition(
@@ -1287,12 +1531,7 @@ private fun rootSectionExitTransition(
     val targetIndex = rootSectionIndex(targetRoute) ?: return null
     if (initialIndex == targetIndex) return null
 
-    return slideOutHorizontally(
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        targetOffsetX = { fullWidth ->
-            if (targetIndex > initialIndex) -fullWidth else fullWidth
-        }
-    ) + fadeOut(animationSpec = tween(durationMillis = 140))
+    return fadeOut(animationSpec = tween(durationMillis = 130, easing = FastOutLinearInEasing))
 }
 
 private fun cornerEnterTransition(): EnterTransition {
@@ -1356,54 +1595,120 @@ private fun expressivePopExitTransition(): ExitTransition {
 }
 
 @Composable
-fun BluetoothContainerScreen(viewModel: SpamViewModel, navController: NavController) {
+private fun BluetoothTabPillRow(
+    tabs: List<String>,
+    selectedIndex: Int,
+    modifier: Modifier = Modifier,
+    onSelect: (Int) -> Unit,
+) {
+    var itemLefts by remember { mutableStateOf(List(tabs.size) { 0f }) }
+    var itemWidths by remember { mutableStateOf(List(tabs.size) { 0f }) }
+    val allMeasured = itemWidths.all { it > 0f }
+
+    fun itemCenterX(i: Int): Float = itemLefts[i] + itemWidths[i] / 2f
+
+    val pillCenterPx by animateFloatAsState(
+        targetValue = itemCenterX(selectedIndex),
+        animationSpec = if (allMeasured) spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow) else snap(),
+        label = "bt_tab_pill_center",
+    )
+    val pillWidthPx by animateFloatAsState(
+        targetValue = itemWidths[selectedIndex],
+        animationSpec = if (allMeasured) spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow) else snap(),
+        label = "bt_tab_pill_width",
+    )
+    val coveredIndex = if (allMeasured) {
+        tabs.indices.minByOrNull { abs(itemCenterX(it) - pillCenterPx) }
+    } else {
+        null
+    }
+
+    val pillColor = MaterialTheme.colorScheme.primaryFixed
+    val onPillColor = MaterialTheme.colorScheme.onPrimaryFixed
+    val offPillColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    HorizontalFloatingToolbar(
+        expanded = true,
+        modifier = modifier,
+        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+            toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    if (allMeasured && pillWidthPx > 0f) {
+                        drawRoundRect(
+                            color = pillColor,
+                            topLeft = Offset(pillCenterPx - pillWidthPx / 2f, 0f),
+                            size = Size(pillWidthPx, size.height),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                        )
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEachIndexed { index, title ->
+                val tint by animateColorAsState(
+                    targetValue = if (index == coveredIndex) onPillColor else offPillColor,
+                    animationSpec = spring(dampingRatio = 1f, stiffness = 500f),
+                    label = "bt_tab_tint_$index",
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+
+                        ) { onSelect(index) }
+                        .onGloballyPositioned { coords ->
+                            itemLefts = itemLefts.toMutableList().also { it[index] = coords.positionInParent().x }
+                            itemWidths = itemWidths.toMutableList().also { it[index] = coords.size.width.toFloat() }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = title,
+                        color = tint,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BluetoothContainerContent(viewModel: SpamViewModel, navController: NavController) {
     val context = LocalContext.current
     val savedTabIndex by viewModel.bleTabIndex.collectAsState()
     var tabIndex by remember { mutableIntStateOf(savedTabIndex) }
     val tabs = listOf("All", "BLE", "Advert")
-    var showBluetoothDialog by remember { mutableStateOf(false) }
-    val accentColor = MaterialTheme.colorScheme.primary
-
-    if (showBluetoothDialog) {
-        ExpressiveDialog(
-            onDismissRequest = { showBluetoothDialog = false },
-            title = { Text(stringResource(R.string.bluetooth_disabled)) },
-            text = {
-                Text(
-                    stringResource(R.string.bluetooth_disabled_message),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                    context.startActivity(intent)
-                    showBluetoothDialog = false
-                }) {
-                    Text(stringResource(R.string.bluetooth_enable))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBluetoothDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-            accentColor = accentColor
-        )
-    }
-
+    val tabRoutes = listOf("all", "ble", "advert")
+    val btEnableLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     val bluetoothAdapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     val isBluetoothEnabled = bluetoothAdapter?.isEnabled ?: false
 
-    if (!isBluetoothEnabled) {
-        showBluetoothDialog = true
+    LaunchedEffect(isBluetoothEnabled) {
+        if (!isBluetoothEnabled) {
+            try {
+                btEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } catch (_: Exception) {}
+        }
     }
+
+    val accentColor = MaterialTheme.colorScheme.primary
 
     Box(modifier = Modifier.fillMaxSize()) {
 
         MaterialBackground(accentColor = accentColor) {
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1411,27 +1716,58 @@ fun BluetoothContainerScreen(viewModel: SpamViewModel, navController: NavControl
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
 
-            MaterialTabRow(
-                selectedTabIndex = tabIndex,
+            BluetoothTabPillRow(
                 tabs = tabs,
-                onTabSelected = {
-                    tabIndex = it
-                    viewModel.setBleTabIndex(it)
-                },
+                selectedIndex = tabIndex,
                 modifier = Modifier
                     .padding(top = 16.dp, start = 16.dp, end = 16.dp)
                     .fillMaxWidth(),
-                accentColor = accentColor
+                onSelect = { index ->
+                    val decision = PluginBluetoothHooks.action(
+                        "bluetooth.section.select",
+                        JSONObject().put("current", tabRoutes[tabIndex]).put("section", tabRoutes[index]).put("index", index),
+                    )
+                    if (!decision.cancelled && !decision.handled) {
+                        val changed = runCatching { JSONObject(decision.payloadJson) }.getOrNull()
+                        val requested = changed?.optString("section")?.lowercase()
+                        val effectiveIndex = tabRoutes.indexOf(requested).takeIf { it >= 0 }
+                            ?: changed?.optInt("index", index)?.coerceIn(0, tabs.lastIndex)
+                            ?: index
+                        if (tabIndex != effectiveIndex) {
+                            vibrate(context)
+                        }
+                        tabIndex = effectiveIndex
+                        viewModel.setBleTabIndex(effectiveIndex)
+                    }
+                },
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
                 when (tabIndex) {
-                    0 -> AllSpamScreen(viewModel)
-                    1 -> BleSpamScreen(viewModel) { section ->
-                        navController.navigate("ble_section/${section.route}")
+                    0 -> Box(Modifier.fillMaxSize()) {
+                        AllSpamScreen(viewModel)
+                        PluginScreenExtensionHost("bluetooth/all", navController)
                     }
-                    2 -> AdvertiseSpamScreen(viewModel)
+                    1 -> Box(Modifier.fillMaxSize()) {
+                        BleSpamScreen(viewModel) { section ->
+                            val decision = PluginBluetoothHooks.action(
+                                "bluetooth.ble.section.open",
+                                JSONObject().put("section", section.route),
+                            )
+                            if (!decision.cancelled && !decision.handled) {
+                                val changed = runCatching { JSONObject(decision.payloadJson) }.getOrNull()
+                                val route = changed?.optString("section")?.ifBlank { section.route } ?: section.route
+                                vibrate(context)
+                                navController.navigate("ble_section/$route")
+                            }
+                        }
+                        PluginScreenExtensionHost("bluetooth/ble", navController)
+                    }
+                    2 -> Box(Modifier.fillMaxSize()) {
+                        AdvertiseSpamScreen(viewModel)
+                        PluginScreenExtensionHost("bluetooth/advert", navController)
+                    }
                 }
         }
         }
@@ -1441,7 +1777,7 @@ fun BluetoothContainerScreen(viewModel: SpamViewModel, navController: NavControl
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AdvertiseSpamScreen(viewModel: SpamViewModel) {
-    val bottomOverlayPadding = 124.dp
+    val bottomOverlayPadding = 16.dp
     val context = LocalContext.current
     val presets by viewModel.advertisePresets.collectAsState()
     val activePresetId by viewModel.activeAdvertisePresetId.collectAsState()
@@ -1583,7 +1919,7 @@ private fun AdvertiseSpamScreen(viewModel: SpamViewModel) {
             title = { Text(stringResource(R.string.ble_device_actions)) },
             text = { Text(preset.name) },
             confirmButton = {
-                TextButton(onClick = {
+                AccentButton(onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     editingPreset = preset
                     actionPreset = null
@@ -1594,7 +1930,7 @@ private fun AdvertiseSpamScreen(viewModel: SpamViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
+                AccentButton(onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.Reject)
                     viewModel.deleteAdvertisePreset(preset.id)
                     actionPreset = null
@@ -1673,7 +2009,7 @@ private fun AdvertiseSpamScreen(viewModel: SpamViewModel) {
                             ) {
                                 val isRunning = preset.id == activePresetId
                                 if (!isRunning) {
-                                    IconButton(onClick = {
+                                    DolphyIconButton(onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         when (val result = viewModel.startAdvertisePreset(preset.id)) {
                                             is AdvertiseStartResult.PermissionRequired -> {
@@ -1693,7 +2029,7 @@ private fun AdvertiseSpamScreen(viewModel: SpamViewModel) {
                                         )
                                     }
                                 } else {
-                                    IconButton(onClick = {
+                                    DolphyIconButton(onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         viewModel.stopAdvertisePreset()
                                     }) {
@@ -1711,7 +2047,7 @@ private fun AdvertiseSpamScreen(viewModel: SpamViewModel) {
             }
         }
 
-        Button(
+        AccentButton(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 showAddDialog = true
@@ -1804,19 +2140,19 @@ private fun AdvertiseAddDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
+            AccentButton(onClick = {
                 onAdd(name, companyCode, payload, randomizeMac, interval)
             }) {
                 Text(confirmText)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            AccentButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }
 
-private fun requiredBleAdvertisePermissions(): Array<String> {
+internal fun requiredBleAdvertisePermissions(): Array<String> {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         arrayOf(
             Manifest.permission.BLUETOOTH_ADVERTISE,
@@ -1834,7 +2170,7 @@ private fun requiredBleAdvertisePermissions(): Array<String> {
 
 @Composable
 fun AllSpamScreen(viewModel: SpamViewModel) {
-    val bottomOverlayPadding = 124.dp
+    val bottomOverlayPadding = 120.dp
     val selectedDevice by viewModel.selectedDevice.collectAsState()
     val isSpamming by viewModel.isSpamming.collectAsState()
     val sliderValue by viewModel.sliderValue.collectAsState()
@@ -1859,7 +2195,6 @@ fun AllSpamScreen(viewModel: SpamViewModel) {
                     .weight(1f)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .border(1.5.dp, accentColor.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
             )
 
 
@@ -1875,7 +2210,7 @@ fun AllSpamScreen(viewModel: SpamViewModel) {
                 ) {
                     DeviceSelectionButton(viewModel, selectedDevice)
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text(stringResource(R.string.ble_label_spam_interval), color = TextGray)
+                    Text(stringResource(R.string.ble_label_spam_interval), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val context = LocalContext.current
                     DolphySlider(
                         value = sliderValue,
@@ -1908,10 +2243,8 @@ fun AllSpamScreen(viewModel: SpamViewModel) {
 }
 
 
-private var sessionExternalDolphinAnimationName: String? = null
-
 @Composable
-private fun RandomExternalDolphinAnimation(modifier: Modifier = Modifier) {
+internal fun RandomExternalDolphinAnimation(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.primary
     val dolphyState by DolphyRepository.state.collectAsState()
@@ -1921,10 +2254,21 @@ private fun RandomExternalDolphinAnimation(modifier: Modifier = Modifier) {
     var cyclicAnimationEnabled by remember {
         mutableStateOf(prefs.getBoolean("cyclic_dolphin_animation_enabled", false))
     }
+    var pinnedAnimName by remember {
+        mutableStateOf(prefs.getString("pinned_dolphin_animation_name", null))
+    }
+    var pinnedAnimRoot by remember {
+        mutableStateOf(prefs.getString("pinned_dolphin_animation_root", null))
+    }
+    var randomSeed by remember { mutableIntStateOf(0) }
+
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
             if (key == "cyclic_dolphin_animation_enabled") {
                 cyclicAnimationEnabled = sharedPreferences.getBoolean(key, false)
+            } else if (key == "pinned_dolphin_animation_name" || key == "pinned_dolphin_animation_root") {
+                pinnedAnimName = sharedPreferences.getString("pinned_dolphin_animation_name", null)
+                pinnedAnimRoot = sharedPreferences.getString("pinned_dolphin_animation_root", null)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -1932,36 +2276,70 @@ private fun RandomExternalDolphinAnimation(modifier: Modifier = Modifier) {
             prefs.unregisterOnSharedPreferenceChangeListener(listener)
         }
     }
-    val root = "dolphin/external"
+
     val animations by androidx.compose.runtime.produceState(
         initialValue = emptyList<ExternalAnimationMeta>(),
-        key1 = Unit
+        key1 = dolphyState.level,
+        key2 = pinnedAnimRoot
     ) {
         value = withContext(Dispatchers.IO) {
-            loadExternalAnimationMeta(context, root)
+            val list = mutableListOf<ExternalAnimationMeta>()
+            list.addAll(loadExternalAnimationMeta(context, "dolphin/external"))
+            if (dolphyState.level >= 50 || pinnedAnimRoot == "dolphin/watchdogs") {
+                list.addAll(loadExternalAnimationMeta(context, "dolphin/watchdogs"))
+            }
+            list
         }
     }
-    val validAnimations = remember(animations, dolphyState.level, dolphyState.butthurt) {
-        animations.filter {
-            dolphyState.level in it.minLevel..it.maxLevel &&
-                dolphyState.butthurt in it.minButthurt..it.maxButthurt
+
+    val currentAnimation = remember(animations, dolphyState.level, dolphyState.butthurt, pinnedAnimName, randomSeed) {
+        if (animations.isEmpty()) return@remember null
+
+        if (!pinnedAnimName.isNullOrBlank()) {
+            val pinned = animations.firstOrNull { it.name == pinnedAnimName }
+            if (pinned != null) return@remember pinned
         }
-    }
-    val currentAnimation = remember(validAnimations) {
-        if(validAnimations.isEmpty()) {
-            null
+
+        val pool = if (dolphyState.level >= 50) {
+            animations
         } else {
-            val sessionName = sessionExternalDolphinAnimationName
-            val existing = validAnimations.firstOrNull { it.name == sessionName }
-            if(existing != null) {
-                existing
+            animations.filter { !it.isWatchDogs }
+        }
+
+        val effectiveLevel = dolphyState.level.coerceIn(1, 3)
+        val filtered = pool.filter {
+            if (it.isWatchDogs) {
+                dolphyState.level >= 50
             } else {
-                val picked = selectWeightedAnimation(validAnimations)
-                sessionExternalDolphinAnimationName = picked?.name
-                picked
+                effectiveLevel in it.minLevel..it.maxLevel &&
+                    dolphyState.butthurt in it.minButthurt..it.maxButthurt
             }
         }
+        val validAnimations = if (filtered.isNotEmpty()) {
+            filtered
+        } else {
+            val byLevel = pool.filter {
+                if (it.isWatchDogs) dolphyState.level >= 50 else effectiveLevel in it.minLevel..it.maxLevel
+            }
+            if (byLevel.isNotEmpty()) byLevel else pool
+        }
+
+        val sessionName = sessionExternalDolphinAnimationName
+        val existing = validAnimations.firstOrNull { it.name == sessionName }
+        if (existing != null && randomSeed == 0) {
+            existing
+        } else {
+            val otherPool = if (validAnimations.size > 1 && sessionName != null) {
+                validAnimations.filter { it.name != sessionName }
+            } else {
+                validAnimations
+            }
+            val picked = selectWeightedAnimation(otherPool) ?: selectWeightedAnimation(validAnimations)
+            sessionExternalDolphinAnimationName = picked?.name
+            picked
+        }
     }
+
     val currentFrames = remember(currentAnimation) { currentAnimation?.frames.orEmpty() }
     val decodedFrames by androidx.compose.runtime.produceState(
         initialValue = emptyList<androidx.compose.ui.graphics.ImageBitmap>(),
@@ -1969,11 +2347,7 @@ private fun RandomExternalDolphinAnimation(modifier: Modifier = Modifier) {
     ) {
         value = withContext(Dispatchers.IO) {
             currentFrames.mapNotNull { framePath ->
-                runCatching {
-                    context.assets.open(framePath).use { stream ->
-                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                    }
-                }.getOrNull()
+                DolphinAnimationCache.getOrDecodeFrame(context, framePath)
             }
         }
     }
@@ -1981,7 +2355,6 @@ private fun RandomExternalDolphinAnimation(modifier: Modifier = Modifier) {
     var frameIndex by remember(decodedFrames) { mutableIntStateOf(0) }
     val frameDelayMs = remember(currentAnimation) {
         val frameRate = (currentAnimation?.frameRate ?: 2).coerceAtLeast(1)
-
         (1000L / (frameRate * 4)).coerceAtLeast(28L)
     }
 
@@ -2006,7 +2379,12 @@ private fun RandomExternalDolphinAnimation(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .offset(y = (-6).dp)
-            .clip(RoundedCornerShape(20.dp)),
+            .clip(RoundedCornerShape(20.dp))
+            .then(
+                if (pinnedAnimName.isNullOrBlank()) {
+                    Modifier.clickable { randomSeed++ }
+                } else Modifier
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (frameBitmap != null) {
@@ -2026,122 +2404,13 @@ private fun RandomExternalDolphinAnimation(modifier: Modifier = Modifier) {
     }
 }
 
-private fun frameNumberFromName(fileName: String): Int {
-    return Regex("""frame_(\d+)\.png""")
-        .find(fileName)
-        ?.groupValues
-        ?.getOrNull(1)
-        ?.toIntOrNull()
-        ?: Int.MAX_VALUE
-}
-
-private data class ExternalAnimationManifestRow(
-    val name: String,
-    val minButthurt: Int,
-    val maxButthurt: Int,
-    val minLevel: Int,
-    val maxLevel: Int,
-    val weight: Int,
-)
-
-private data class ExternalAnimationMeta(
-    val name: String,
-    val minButthurt: Int,
-    val maxButthurt: Int,
-    val minLevel: Int,
-    val maxLevel: Int,
-    val weight: Int,
-    val frameRate: Int,
-    val durationSec: Int,
-    val frames: List<String>,
-)
-
-private fun selectWeightedAnimation(items: List<ExternalAnimationMeta>): ExternalAnimationMeta? {
-    if(items.isEmpty()) return null
-    val totalWeight = items.sumOf { it.weight.coerceAtLeast(1) }
-    var lucky = Random.nextInt(totalWeight.coerceAtLeast(1))
-    items.forEach { item ->
-        lucky -= item.weight.coerceAtLeast(1)
-        if(lucky < 0) return item
-    }
-    return items.last()
-}
-
-private fun parseManifestRows(raw: String): List<ExternalAnimationManifestRow> {
-    val rows = mutableListOf<ExternalAnimationManifestRow>()
-    val lines = raw.lineSequence().map { it.trim() }.toList()
-    var index = 0
-    while(index < lines.size) {
-        if(lines[index].startsWith("Name:", true)) {
-            val block = mutableMapOf<String, String>()
-            while(index < lines.size && lines[index].isNotBlank()) {
-                val line = lines[index]
-                val sep = line.indexOf(':')
-                if(sep > 0) {
-                    block[line.substring(0, sep).trim().lowercase()] =
-                        line.substring(sep + 1).trim()
-                }
-                index++
-            }
-            val name = block["name"] ?: ""
-            if(name.isNotBlank()) {
-                rows += ExternalAnimationManifestRow(
-                    name = name,
-                    minButthurt = block["min butthurt"]?.toIntOrNull() ?: 0,
-                    maxButthurt = block["max butthurt"]?.toIntOrNull() ?: 14,
-                    minLevel = block["min level"]?.toIntOrNull() ?: 1,
-                    maxLevel = block["max level"]?.toIntOrNull() ?: 3,
-                    weight = block["weight"]?.toIntOrNull() ?: 1,
-                )
-            }
-        }
-        index++
-    }
-    return rows
-}
-
-private suspend fun loadExternalAnimationMeta(
-    context: Context,
-    root: String,
-): List<ExternalAnimationMeta> {
-    val manifestText = runCatching {
-        context.assets.open("$root/manifest.txt").bufferedReader().use { it.readText() }
-    }.getOrNull() ?: return emptyList()
-    val rows = parseManifestRows(manifestText)
-    return rows.mapNotNull { row ->
-        val folderPath = "$root/${row.name}"
-        val frames = context.assets.list(folderPath)
-            ?.filter { it.startsWith("frame_") && it.endsWith(".png") }
-            ?.sortedBy { frameNumberFromName(it) }
-            ?.map { "$folderPath/$it" }
-            .orEmpty()
-        if(frames.isEmpty()) return@mapNotNull null
-        val metaText = runCatching {
-            context.assets.open("$folderPath/meta.txt").bufferedReader().use { it.readText() }
-        }.getOrNull().orEmpty()
-        val frameRate = Regex("""(?im)^Frame rate:\s*(\d+)""")
-            .find(metaText)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 2
-        val duration = Regex("""(?im)^Duration:\s*(\d+)""")
-            .find(metaText)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 20
-        ExternalAnimationMeta(
-            name = row.name,
-            minButthurt = row.minButthurt,
-            maxButthurt = row.maxButthurt,
-            minLevel = row.minLevel,
-            maxLevel = row.maxLevel,
-            weight = row.weight,
-            frameRate = frameRate,
-            durationSec = duration,
-            frames = frames,
-        )
-    }
-}
-
 @Composable
 fun BleSpamScreen(viewModel: SpamViewModel, onSectionClick: (BleSection) -> Unit) {
-    val bottomScrollPadding = 220.dp
+    val bottomScrollPadding = 16.dp
     val spammingStates by viewModel.spammingStates.collectAsState()
     val kitchenSinkActive by viewModel.kitchenSinkActive.collectAsState()
+    val pluginBleModes by PluginBleModeRegistry.modes.collectAsState()
+    val activePluginBleModes by PluginBleModeRegistry.active.collectAsState()
 
     val bleDelay by viewModel.bleDelay.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
@@ -2165,13 +2434,6 @@ fun BleSpamScreen(viewModel: SpamViewModel, onSectionClick: (BleSection) -> Unit
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            Text(
-                text = "BLE Spam",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        }
 
 
         item {
@@ -2191,25 +2453,41 @@ fun BleSpamScreen(viewModel: SpamViewModel, onSectionClick: (BleSection) -> Unit
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        IconButton(onClick = {
-                            val new = (bleDelay - 5).coerceIn(10, 1000)
-                            viewModel.setBleDelay(new)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }) {
-                            Icon(Icons.Default.RemoveCircle, contentDescription = "-", tint = accent)
+                        val delayIconTint =
+                            if (isLiquidGlassChrome()) Color.Black else accent
+                        DolphyIconButton(
+                            onClick = {
+                                val new = (bleDelay - 5).coerceIn(10, 1000)
+                                viewModel.setBleDelay(new)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                            liquidTint = accent,
+                        ) {
+                            Icon(
+                                Icons.Default.RemoveCircle,
+                                contentDescription = "-",
+                                tint = delayIconTint,
+                            )
                         }
                         Text(
-                            text = "$bleDelay мс",
+                            text = "$bleDelay ms",
                             modifier = Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.onBackground,
                             style = MaterialTheme.typography.titleLarge
                         )
-                        IconButton(onClick = {
-                            val new = (bleDelay + 5).coerceIn(10, 1000)
-                            viewModel.setBleDelay(new)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }) {
-                            Icon(Icons.Default.AddCircle, contentDescription = "+", tint = accent)
+                        DolphyIconButton(
+                            onClick = {
+                                val new = (bleDelay + 5).coerceIn(10, 1000)
+                                viewModel.setBleDelay(new)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                            liquidTint = accent,
+                        ) {
+                            Icon(
+                                Icons.Default.AddCircle,
+                                contentDescription = "+",
+                                tint = delayIconTint,
+                            )
                         }
                     }
                 }
@@ -2269,6 +2547,28 @@ fun BleSpamScreen(viewModel: SpamViewModel, onSectionClick: (BleSection) -> Unit
                 fullyRounded = true
             )
         }
+        item {
+            val mode = ContinuityMode(ContinuityType.ICLOUD_SPOOF, false)
+            AnimatedBleButton(
+                text = "iCloud Spoof",
+                isActive = spammingStates[Pair(SpamType.CONTINUITY, mode)] == true,
+                onClick = { ensureBluetoothEnabled { viewModel.toggleBleSpam(SpamType.CONTINUITY, mode) } },
+                blinkIntervalMs = bleDelay.toLong(),
+                modifier = Modifier.fillMaxWidth(),
+                fullyRounded = true
+            )
+        }
+        item {
+            val mode = ContinuityMode(ContinuityType.NEARBY_INFO, false)
+            AnimatedBleButton(
+                text = "Nearby Info",
+                isActive = spammingStates[Pair(SpamType.CONTINUITY, mode)] == true,
+                onClick = { ensureBluetoothEnabled { viewModel.toggleBleSpam(SpamType.CONTINUITY, mode) } },
+                blinkIntervalMs = bleDelay.toLong(),
+                modifier = Modifier.fillMaxWidth(),
+                fullyRounded = true
+            )
+        }
 
         item { BleSectionHeader(section = BleSection.SAMSUNG) { onSectionClick(BleSection.SAMSUNG) } }
         item {
@@ -2317,17 +2617,65 @@ fun BleSpamScreen(viewModel: SpamViewModel, onSectionClick: (BleSection) -> Unit
             )
         }
 
+        item { BleSectionHeader(section = BleSection.VIVO) { onSectionClick(BleSection.VIVO) } }
+        item {
+            AnimatedBleButton(
+                text = "Vivo TWS",
+                isActive = spammingStates[Pair(SpamType.VIVO, VivoDevice.Type.TWS)] == true,
+                onClick = { ensureBluetoothEnabled { viewModel.toggleBleSpam(SpamType.VIVO, VivoDevice.Type.TWS) } },
+                blinkIntervalMs = bleDelay.toLong(),
+                modifier = Modifier.fillMaxWidth(),
+                fullyRounded = true
+            )
+        }
+        item {
+            AnimatedBleButton(
+                text = "Vivo Gamepad",
+                isActive = spammingStates[Pair(SpamType.VIVO, VivoDevice.Type.GAMEPAD)] == true,
+                onClick = { ensureBluetoothEnabled { viewModel.toggleBleSpam(SpamType.VIVO, VivoDevice.Type.GAMEPAD) } },
+                blinkIntervalMs = bleDelay.toLong(),
+                modifier = Modifier.fillMaxWidth(),
+                fullyRounded = true
+            )
+        }
+
         item { BleSectionHeader(section = BleSection.WINDOWS) { onSectionClick(BleSection.WINDOWS) } }
 
         item {
             AnimatedBleButton(
-                text = "Swift Pair на Windows",
+                text = "Swift Pair on Windows",
                 isActive = spammingStates[Pair(SpamType.SWIFT_PAIR, null)] == true,
                 onClick = { ensureBluetoothEnabled { viewModel.toggleBleSpam(SpamType.SWIFT_PAIR, null) } },
                 blinkIntervalMs = bleDelay.toLong(),
                 modifier = Modifier.fillMaxWidth(),
                 fullyRounded = true
             )
+        }
+
+        if (pluginBleModes.isNotEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.ble_plugin_modes),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            items(pluginBleModes, key = { "${it.pluginId}::${it.modeId}" }) { mode ->
+                val modeKey = "${mode.pluginId}::${mode.modeId}"
+                AnimatedBleButton(
+                    text = mode.title,
+                    isActive = modeKey in activePluginBleModes,
+                    onClick = {
+                        ensureBluetoothEnabled {
+                            PluginBleModeRegistry.toggle(mode.pluginId, mode.modeId, bleDelay)
+                        }
+                    },
+                    blinkIntervalMs = bleDelay.toLong(),
+                    modifier = Modifier.fillMaxWidth(),
+                    fullyRounded = true,
+                )
+            }
         }
 
         item {
@@ -2415,14 +2763,14 @@ fun WelcomeDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
+                AccentButton(
                     onClick = onSubscribe,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(stringResource(R.string.welcome_dialog_btn_tg))
                 }
-                Button(
+                AccentButton(
                     onClick = onSupport,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
@@ -2431,7 +2779,7 @@ fun WelcomeDialog(
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.welcome_dialog_btn_support))
                 }
-                OutlinedButton(
+                AccentButton(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -2446,533 +2794,71 @@ fun WelcomeDialog(
 }
 
 @Composable
-fun SettingsScreen(spamViewModel: SpamViewModel, dolphyViewModel: DolphyViewModel, navController: NavController) {
-    val bottomScrollPadding = 180.dp
-    val isDarkTheme by spamViewModel.isDarkTheme.collectAsState()
-    val accentColor = MaterialTheme.colorScheme.primary
-    val flipperFontEnabled by spamViewModel.flipperFontEnabled.collectAsState()
-    val cyclicDolphinAnimationEnabled by spamViewModel.cyclicDolphinAnimationEnabled.collectAsState()
-    val appIconId by spamViewModel.appIconId.collectAsState()
-    val dolphyState by dolphyViewModel.dolphyState.collectAsState()
-    val context = LocalContext.current
-    var showAuthDialog by remember { mutableStateOf(false) }
+fun PluginSystemWarningDialog(onConfirm: () -> Unit) {
+    var secondsRemaining by remember { mutableIntStateOf(10) }
 
-    val appVersion = remember {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown"
-        }.getOrDefault("unknown")
+    LaunchedEffect(Unit) {
+        while (secondsRemaining > 0) {
+            delay(1000)
+            secondsRemaining--
+        }
     }
-    val uriHandler = LocalUriHandler.current
-    val appLanguage by spamViewModel.appLanguage.collectAsState()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-
-        MaterialBackground(accentColor = accentColor) {
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(bottom = bottomScrollPadding),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp, top = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "PASSPORT",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
-                    )
-
-
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        contentPadding = 12.dp
-                    ) {
-                        DolphyScreen(dolphyViewModel)
-                    }
-                }
-            }
-
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_interface).uppercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
-                    )
-
-                    val interfaceItems = 6
-
-
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = getSegmentedShape(0, interfaceItems),
-                        contentPadding = 16.dp
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Language,
-                                    contentDescription = null,
-                                    tint = accentColor,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    stringResource(R.string.settings_language),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            ConnectedButtonGroup(
-                                options = listOf(
-                                    stringResource(R.string.language_russian) to "ru",
-                                    "English" to "en"
-                                ),
-                                selectedValue = appLanguage,
-                                onValueSelected = { lang ->
-                                    spamViewModel.setAppLanguage(lang)
-                                    applyInAppLocale(context)
-                                },
-                                accentColor = accentColor,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-
-
-                    val quickStartupEnabled by spamViewModel.quickStartupEnabled.collectAsState()
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = getSegmentedShape(1, interfaceItems),
-                        contentPadding = 0.dp
-                    ) {
-                        Row(modifier = Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.PlayCircle,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                stringResource(R.string.settings_quick_startup),
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f)
-                            )
-                            DolphySwitch(
-                                checked = quickStartupEnabled,
-                                onCheckedChange = { spamViewModel.setQuickStartupEnabled(it) }
-                            )
-                        }
-                    }
-
-
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = getSegmentedShape(2, interfaceItems),
-                        contentPadding = 0.dp
-                    ) {
-                        Row(modifier = Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.settings_flipper_font),
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f)
-                            )
-                            DolphySwitch(
-                                checked = flipperFontEnabled,
-                                onCheckedChange = { spamViewModel.setFlipperFontEnabled(it) }
-                            )
-                        }
-                    }
-
-
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = getSegmentedShape(3, interfaceItems),
-                        contentPadding = 0.dp
-                    ) {
-                        Row(modifier = Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.settings_cyclic_dolphin_animation),
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f)
-                            )
-                            DolphySwitch(
-                                checked = cyclicDolphinAnimationEnabled,
-                                onCheckedChange = { spamViewModel.setCyclicDolphinAnimationEnabled(it) }
-                            )
-                        }
-                    }
-
-
-                    var themeMenuExpanded by remember { mutableStateOf(false) }
-                    val themeMode by spamViewModel.themeMode.collectAsState()
-                    val themeModeText = when (themeMode) {
-                        1 -> stringResource(R.string.settings_theme_dark)
-                        2 -> stringResource(R.string.settings_theme_light)
-                        else -> stringResource(R.string.settings_theme_auto)
-                    }
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = getSegmentedShape(4, interfaceItems),
-                        contentPadding = 0.dp
-                    ) {
-                        Box {
-                            SettingsItem(onClick = { themeMenuExpanded = true }) {
-                                Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                                Text(
-                                    text = themeModeText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = themeMenuExpanded,
-                                onDismissRequest = { themeMenuExpanded = false },
-                                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(12.dp))
-                            ) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.settings_theme_auto)) }, onClick = { spamViewModel.setThemeMode(0); themeMenuExpanded = false })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.settings_theme_dark)) }, onClick = { spamViewModel.setThemeMode(1); themeMenuExpanded = false })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.settings_theme_light)) }, onClick = { spamViewModel.setThemeMode(2); themeMenuExpanded = false })
-                            }
-                        }
-                    }
-
-
-                    var colorMenuExpanded by remember { mutableStateOf(false) }
-                    val isAdaptiveColor by spamViewModel.isAdaptiveColor.collectAsState()
-                    data class SettingColorOption(val name: String, val color: Color, val isAdaptive: Boolean = false)
-                    val colorOptions = remember {
-                        val base = listOf(
-                            SettingColorOption("Dolphy", OrangeAccent),
-                            SettingColorOption("Red", RedThemeAccent),
-                            SettingColorOption("Green", GreenThemeAccent),
-                            SettingColorOption("Purple", PurpleThemeAccent),
-                            SettingColorOption("Cyan", CyanThemeAccent)
-                        )
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            listOf(SettingColorOption("Adaptive", Color.Transparent, true)) + base
-                        } else {
-                            base
-                        }
-                    }
-
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = getSegmentedShape(5, interfaceItems),
-                        contentPadding = 0.dp
-                    ) {
-                        Box {
-                            SettingsItem(onClick = { colorMenuExpanded = true }) {
-                                Text(stringResource(R.string.settings_accent_color), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                                if (isAdaptiveColor) {
-
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .background(
-                                                brush = Brush.sweepGradient(listOf(Color.Red, Color.Green, Color.Blue, Color.Red)),
-                                                shape = CircleShape
-                                            )
-                                            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
-                                    )
-                                } else {
-                                    Box(modifier = Modifier.size(24.dp).background(accentColor, CircleShape).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape))
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = colorMenuExpanded,
-                                onDismissRequest = { colorMenuExpanded = false },
-                                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(12.dp))
-                            ) {
-                                colorOptions.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (option.isAdaptive) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(20.dp)
-                                                            .background(
-                                                                brush = Brush.sweepGradient(listOf(Color.Red, Color.Green, Color.Blue, Color.Red)),
-                                                                shape = CircleShape
-                                                            )
-                                                    )
-                                                } else {
-                                                    Box(modifier = Modifier.size(20.dp).background(option.color, CircleShape))
-                                                }
-                                                Spacer(Modifier.width(12.dp))
-                                                Text(option.name)
-                                            }
-                                        },
-                                        onClick = {
-                                            if (option.isAdaptive) {
-                                                spamViewModel.setAdaptiveColor(true)
-                                            } else {
-                                                spamViewModel.setAccentColor(option.color)
-                                            }
-                                            colorMenuExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "ОБЩИЕ",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
-                    )
-
-                    val sensitivityMove by spamViewModel.hidTouchpadSensitivityMove.collectAsState()
-                    val sensitivityScroll by spamViewModel.hidTouchpadSensitivityScroll.collectAsState()
-                    val generalCount = 3
-
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = getSegmentedShape(0, generalCount),
-                        contentPadding = 16.dp
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.settings_hid_sensitivity_move), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                                Text(String.format("%.1fx", sensitivityMove), style = MaterialTheme.typography.bodyMedium, color = accentColor, fontWeight = FontWeight.Bold)
-                            }
-                            Slider(
-                                value = sensitivityMove,
-                                onValueChange = { spamViewModel.setHidTouchpadSensitivityMove(it) },
-                                valueRange = 0.5f..3.0f,
-                                steps = 24,
-                                colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
-                            )
-                        }
-                    }
-
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = getSegmentedShape(1, generalCount),
-                        contentPadding = 16.dp
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.settings_hid_sensitivity_scroll), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                                Text(String.format("%.1fx", sensitivityScroll), style = MaterialTheme.typography.bodyMedium, color = accentColor, fontWeight = FontWeight.Bold)
-                            }
-                            Slider(
-                                value = sensitivityScroll,
-                                onValueChange = { spamViewModel.setHidTouchpadSensitivityScroll(it) },
-                                valueRange = 0.1f..1.0f,
-                                steps = 17,
-                                colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
-                            )
-                        }
-                    }
-
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = getSegmentedShape(2, generalCount),
-                        contentPadding = 0.dp
-                    ) {
-                        SettingsItem(onClick = { navController.navigate("plugin_manager") }) {
-                            Icon(Icons.Default.Extension, null, tint = accentColor, modifier = Modifier.size(24.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("Плагины", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    "Установка и управление JS-плагинами",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(0.5f),
-                                )
-                            }
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.3f))
-                        }
-                    }
-                }
-            }
-
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_app_icon).uppercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
-                    )
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = RoundedCornerShape(28.dp),
-                        contentPadding = 16.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            appIconOptions.forEach { option ->
-                                val selected = option.id == appIconId
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { spamViewModel.setAppIcon(option.id) }.padding(4.dp)
-                                ) {
-                                    Image(
-                                        painter = rememberAsyncImagePainter(model = option.drawableRes),
-                                        contentDescription = option.title,
-                                        modifier = Modifier.size(56.dp).border(width = if(selected) 2.dp else 1.dp, color = if(selected) accentColor else Color.White.copy(alpha = 0.1f), shape = RoundedCornerShape(12.dp)).padding(4.dp),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(text = option.title, style = MaterialTheme.typography.labelSmall, color = if(selected) accentColor else Color.White.copy(alpha = 0.6f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "ABOUT",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
-                    )
-                    MaterialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = accentColor,
-                        shape = RoundedCornerShape(28.dp),
-                        contentPadding = 0.dp
-                    ) {
-                        Column {
-                            SettingsItem(onClick = { uriHandler.openUri("https://t.me/Dolphy_app_official") }) {
-                                Icon(Icons.AutoMirrored.Filled.Send, null, tint = accentColor, modifier = Modifier.size(24.dp))
-                                Spacer(Modifier.width(12.dp))
-                                Text("Dolphy dev", style = MaterialTheme.typography.bodyLarge)
-                                Spacer(Modifier.weight(1f))
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.3f))
-                            }
-                            MaterialDivider()
-                            SettingsItem(onClick = { uriHandler.openUri("https://github.com/unvoiddd/Dolphy-App") }) {
-                                Icon(Icons.Default.Circle, null, tint = accentColor, modifier = Modifier.size(24.dp))
-                                Spacer(Modifier.width(12.dp))
-                                Text("Github", style = MaterialTheme.typography.bodyLarge)
-                                Spacer(Modifier.weight(1f))
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.3f))
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(8.dp))
+    AlertDialog(
+        onDismissRequest = {},
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Security,
+                contentDescription = null,
+                modifier = Modifier.size(36.dp),
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.plugin_system_warning_title),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.plugin_system_warning_text),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        },
+        confirmButton = {
+            AccentButton(
+                onClick = onConfirm,
+                enabled = secondsRemaining == 0,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+            ) {
                 Text(
-                    text = "Dolphy ($appVersion)\nЗащищено GNU GPL",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.4f),
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center
+                    if (secondsRemaining > 0) {
+                        stringResource(R.string.plugin_system_warning_countdown, secondsRemaining)
+                    } else {
+                        stringResource(R.string.welcome_dialog_btn_ok)
+                    }
                 )
             }
-
-
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "Спасибо:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.4f),
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "ZalexDev",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.4f)
-                    )
-                    Text(
-                        text = "ars3nb",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.4f)
-                    )
-                    Text(
-                        text = "Astrocodee",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.4f)
-                    )
-                }
-            }
-        }
-        }
-    }
+        },
+        shape = RoundedCornerShape(28.dp),
+    )
 }
 
 @Composable
 private fun BleSectionHeader(section: BleSection, onClick: () -> Unit) {
     val isDarkTheme = !isLightColor(MaterialTheme.colorScheme.background)
-    val resources = LocalContext.current.resources
     val logoRes = when (section) {
         BleSection.IOS -> if (isDarkTheme) R.drawable.ble_logo_ios_white else R.drawable.ble_logo_ios
         BleSection.ANDROID -> R.drawable.ble_logo_android
         BleSection.SAMSUNG -> R.drawable.ble_logo_samsung
         BleSection.WINDOWS -> R.drawable.ble_logo_windows
         BleSection.XIAOMI -> R.drawable.ble_logo_xiaomi
+        BleSection.VIVO -> R.drawable.ble_logo_vivo
         BleSection.PHANTOM -> R.drawable.ic_bluetooth_pixel
     }
-    val logoBitmap = remember(logoRes) { ImageBitmap.imageResource(resources, logoRes) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2980,7 +2866,7 @@ private fun BleSectionHeader(section: BleSection, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Image(
-            bitmap = logoBitmap,
+            painter = painterResource(id = logoRes),
             contentDescription = "${section.title} logo",
             modifier = Modifier
                 .height(18.dp)
@@ -3004,6 +2890,8 @@ private fun buildBleSectionModeGroups(context: Context, section: BleSection): Li
             val airTagItems = allDevices.filter { it.name in airTags }
             val notYourItems = ContinuitySpam(ContinuityType.NOTYOURDEVICE).devices
             val actionItems = ContinuitySpam(ContinuityType.ACTION).devices
+            val icloudItems = ContinuitySpam(ContinuityType.ICLOUD_SPOOF).devices
+            val nearbyItems = ContinuitySpam(ContinuityType.NEARBY_INFO).devices
             listOf(
                 BleModeGroup(
                     title = context.getString(R.string.ble_list_apple),
@@ -3038,6 +2926,20 @@ private fun buildBleSectionModeGroups(context: Context, section: BleSection): Li
                     modes = listOf(Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.ACTION, true))),
                     items = actionItems.map { device ->
                         BleDeviceItem(device.name) { ContinuitySingleSpam(device, true) }
+                    }
+                ),
+                BleModeGroup(
+                    title = "iCloud Spoof",
+                    modes = listOf(Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.ICLOUD_SPOOF, false))),
+                    items = icloudItems.map { device ->
+                        BleDeviceItem(device.name) { ContinuitySingleSpam(device, false) }
+                    }
+                ),
+                BleModeGroup(
+                    title = "Nearby Info",
+                    modes = listOf(Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.NEARBY_INFO, false))),
+                    items = nearbyItems.map { device ->
+                        BleDeviceItem(device.name) { ContinuitySingleSpam(device, false) }
                     }
                 )
             )
@@ -3085,6 +2987,26 @@ private fun buildBleSectionModeGroups(context: Context, section: BleSection): Li
                 )
             )
         }
+        BleSection.VIVO -> {
+            val tws = VivoSpam(VivoDevice.Type.TWS).devices
+            val gamepads = VivoSpam(VivoDevice.Type.GAMEPAD).devices
+            listOf(
+                BleModeGroup(
+                    title = context.getString(R.string.ble_list_vivo_tws),
+                    modes = listOf(Pair(SpamType.VIVO, VivoDevice.Type.TWS)),
+                    items = tws.map { device ->
+                        BleDeviceItem(device.name + " (id " + device.modelId + ")") { VivoSingleSpam(device) }
+                    }
+                ),
+                BleModeGroup(
+                    title = context.getString(R.string.ble_list_vivo_gamepad),
+                    modes = listOf(Pair(SpamType.VIVO, VivoDevice.Type.GAMEPAD)),
+                    items = gamepads.map { device ->
+                        BleDeviceItem(device.name + " [" + device.localName + "]") { VivoSingleSpam(device) }
+                    }
+                )
+            )
+        }
         BleSection.WINDOWS -> {
             val swift = SwiftPairSpam()
             listOf(
@@ -3125,7 +3047,7 @@ fun buildAllBleItems(context: Context): List<BleDeviceItem> {
 }
 
 @Composable
-fun BleSectionScreen(section: BleSection, onBack: () -> Unit) {
+private fun BleSectionContent(section: BleSection, onBack: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -3169,361 +3091,119 @@ fun BleSectionScreen(section: BleSection, onBack: () -> Unit) {
 
     BackHandler { onBack() }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        MaterialBackground(accentColor = accent) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                }
-
-                item {
-                    val isDark = isSystemInDarkTheme()
-                    val resources = LocalContext.current.resources
-                    val logoRes = when (section) {
-                        BleSection.IOS -> if (isDark) R.drawable.ble_logo_ios_white else R.drawable.ble_logo_ios
-                        BleSection.ANDROID -> R.drawable.ble_logo_android
-                        BleSection.SAMSUNG -> R.drawable.ble_logo_samsung
-                        BleSection.WINDOWS -> R.drawable.ble_logo_windows
-                        BleSection.XIAOMI -> R.drawable.ble_logo_xiaomi
-                        BleSection.PHANTOM -> R.drawable.ic_bluetooth_pixel
-                    }
-                    val logoBitmap = remember(logoRes) { ImageBitmap.imageResource(resources, logoRes) }
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            bitmap = logoBitmap,
-                            contentDescription = section.title,
-                            modifier = Modifier.size(42.dp)
-                        )
-                    }
-                }
-
-                item {
-                    Text(
-                        text = section.title,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-
-                item {
-                    val deviceCount = groups.sumOf { it.items.size }
-                    Text(
-                        text = "$deviceCount Devices in ${groups.size} Lists",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-
-                groups.forEach { group ->
-                    val isExpanded = expandedGroups[group.title] ?: false
-
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    expandedGroups[group.title] = !(expandedGroups[group.title] ?: false)
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
-                                contentDescription = "Expand",
-                                tint = MaterialTheme.colorScheme.onBackground
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = group.title,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                        }
-                    }
-
-                    if (isExpanded) {
-                        items(group.items) { item ->
-                            val key = group.title to item.name
-                            val isItemActive = activeSpammers.containsKey(key)
-                            AnimatedBleButton(
-                                text = item.name,
-                                isActive = isItemActive,
-                                onClick = {
-                                    ensureBluetoothEnabled {
-                                        if (isItemActive) {
-                                            stopDevice(key)
-                                        } else {
-                                            startDevice(item, group.title)
-                                        }
-                                    }
-                                },
-                                blinkIntervalMs = 20L,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                        }
-                    }
-                }
-
-                item {
-                    val activeNames = activeSpammers.keys.map { it.second }.distinct()
-                    val statusText = if (activeNames.isNotEmpty()) {
-                        stringResource(R.string.spam_status_current, activeNames.joinToString(", "))
-                    } else {
-                        stringResource(R.string.spam_status_empty)
-                    }
-                    Text(
-                        text = statusText,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-fun AccentColorScreen(viewModel: SpamViewModel, onNavigateBack: () -> Unit) {
-    val accentColor = MaterialTheme.colorScheme.primary
-    val isAdaptive by viewModel.isAdaptiveColor.collectAsState()
-    val context = LocalContext.current
-
-    data class Theme(val name: String, val accent: Color, val gradientColors: List<Color>, val isAdaptive: Boolean = false)
-    val baseThemes = listOf(
-        Theme("Dolphy", OrangeAccent, listOf(OrangeAccent, Color(0xFFFF6600), Color(0xFFFF3300))),
-        Theme("Red", RedThemeAccent, listOf(Color.Red, Color(0xFF990000), Color.Black)),
-        Theme("Green", GreenThemeAccent, listOf(Color.Green, Color.Yellow, Color.Green)),
-        Theme("Purple", PurpleThemeAccent, listOf(Color(0xFF8800FF), Color(0xFF4400FF), PurpleThemeAccent)),
-        Theme("Cyan", CyanThemeAccent, listOf(Color.Cyan, Color.Blue, Color(0xFF0099FF)))
-    )
-
-    val themes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        listOf(Theme("Adaptive", MaterialTheme.colorScheme.primary, listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.tertiary), true)) + baseThemes
-    } else {
-        baseThemes
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-
-        MaterialBackground(accentColor = accentColor) {
-
-        Column(modifier = Modifier.fillMaxSize()) {
-
-            MaterialCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                accentColor = accentColor,
-                cornerRadius = 12.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = accentColor)
-                    }
-                    Text(
-                        text = stringResource(R.string.theme_selection_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(start = 8.dp)
-                    )
-                }
-            }
-        }
-
+    BlurHeaderBox(
+        title = section.title,
+        onBack = onBack,
+        accentColor = accent
+    ) { headerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = headerPadding + 8.dp, bottom = 160.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(themes.size) { index ->
-                val theme = themes[index]
-                val isSelected = if (theme.isAdaptive) isAdaptive else (!isAdaptive && accentColor.toArgb() == theme.accent.toArgb())
-
-
-                MaterialCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    accentColor = theme.accent,
-                    cornerRadius = 12.dp
-                ) {
-                    Button(
-                        onClick = {
-                            vibrate(context)
-                            if (theme.isAdaptive) {
-                                viewModel.setAdaptiveColor(true)
-                            } else {
-                                viewModel.setAccentColor(theme.accent)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(60.dp)
-                            .border(if (isSelected) 3.dp else 0.dp, if (isSelected) theme.accent else Color.Transparent, RoundedCornerShape(12.dp)),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.Transparent,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = theme.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextWhite
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .width(80.dp)
-                                    .height(24.dp)
-                                    .background(
-                                        brush = Brush.horizontalGradient(theme.gradientColors),
-                                        shape = RoundedCornerShape(4.dp)
-                                    )
-                            )
-                        }
-                    }
+            item {
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                val logoRes = when (section) {
+                    BleSection.IOS -> if (isDark) R.drawable.ble_logo_ios_white else R.drawable.ble_logo_ios
+                    BleSection.ANDROID -> R.drawable.ble_logo_android
+                    BleSection.SAMSUNG -> R.drawable.ble_logo_samsung
+                    BleSection.WINDOWS -> R.drawable.ble_logo_windows
+                    BleSection.XIAOMI -> R.drawable.ble_logo_xiaomi
+                    BleSection.VIVO -> R.drawable.ble_logo_vivo
+                    BleSection.PHANTOM -> R.drawable.ic_bluetooth_pixel
                 }
-            }
-        }
-        }
-    }
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-fun ThemeModeScreen(viewModel: SpamViewModel, onNavigateBack: () -> Unit) {
-    val accentColor = MaterialTheme.colorScheme.primary
-    val themeMode by viewModel.themeMode.collectAsState()
-    val context = LocalContext.current
-
-
-    data class ThemeModeOption(val mode: Int, val name: String, val description: String)
-    val themeModes = listOf(
-        ThemeModeOption(0, stringResource(R.string.settings_theme_auto), stringResource(R.string.theme_mode_auto_desc)),
-        ThemeModeOption(1, stringResource(R.string.settings_theme_dark), stringResource(R.string.theme_mode_dark_desc)),
-        ThemeModeOption(2, stringResource(R.string.settings_theme_light), stringResource(R.string.theme_mode_light_desc))
-    )
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        MaterialBackground(accentColor = accentColor) {
-            Column(modifier = Modifier.fillMaxSize()) {
-
-                MaterialCard(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    accentColor = accentColor,
-                    cornerRadius = 12.dp
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
                 ) {
+                    Image(
+                        painter = painterResource(id = logoRes),
+                        contentDescription = section.title,
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
+            }
+
+            item {
+                val deviceCount = groups.sumOf { it.items.size }
+                Text(
+                    text = "$deviceCount Devices in ${groups.size} Lists",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            groups.forEach { group ->
+                val isExpanded = expandedGroups[group.title] ?: false
+
+                item {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(8.dp),
+                            .clickable {
+                                expandedGroups[group.title] = !(expandedGroups[group.title] ?: false)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = accentColor)
-                        }
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
+                            contentDescription = "Expand",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.theme_selection_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            text = group.title,
                             color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(start = 8.dp)
+                            style = MaterialTheme.typography.titleSmall
                         )
                     }
                 }
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(themeModes.size) { index ->
-                        val option = themeModes[index]
-                        val isSelected = themeMode == option.mode
-
-                        MaterialCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            accentColor = if (isSelected) accentColor else MaterialTheme.colorScheme.surfaceVariant,
-                            cornerRadius = 12.dp
-                        ) {
-                            Button(
-                                onClick = {
-                                    vibrate(context)
-                                    viewModel.setThemeMode(option.mode)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(72.dp)
-                                    .border(
-                                        if (isSelected) 2.dp else 0.dp,
-                                        if (isSelected) accentColor else Color.Transparent,
-                                        RoundedCornerShape(12.dp)
-                                    ),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.Transparent,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = option.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = option.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Info,
-                                            contentDescription = null,
-                                            tint = accentColor
-                                        )
+                if (isExpanded) {
+                    items(group.items) { item ->
+                        val key = group.title to item.name
+                        val isItemActive = activeSpammers.containsKey(key)
+                        AnimatedBleButton(
+                            text = item.name,
+                            isActive = isItemActive,
+                            onClick = {
+                                ensureBluetoothEnabled {
+                                    if (isItemActive) {
+                                        stopDevice(key)
+                                    } else {
+                                        startDevice(item, group.title)
                                     }
                                 }
-                            }
-                        }
+                            },
+                            blinkIntervalMs = 20L,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
+            }
+
+            item {
+                val activeNames = activeSpammers.keys.map { it.second }.distinct()
+                val statusText = if (activeNames.isNotEmpty()) {
+                    stringResource(R.string.spam_status_current, activeNames.joinToString(", "))
+                } else {
+                    stringResource(R.string.spam_status_empty)
+                }
+                Text(
+                    text = statusText,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
         }
     }
@@ -3537,28 +3217,20 @@ fun AnimatedBleButton(
     blinkIntervalMs: Long = 20L,
     modifier: Modifier = Modifier,
     accentColor: Color = Color.Unspecified,
-    fullyRounded: Boolean = false
+    fullyRounded: Boolean = false,
+    enabled: Boolean = true
 ) {
+    if (!enabled) {
+        AccentButton(onClick = {}, enabled = false, modifier = modifier.height(56.dp),
+            shape = RoundedCornerShape(if (fullyRounded) 32.dp else 28.dp)) {
+            Text(text, fontWeight = FontWeight.Bold)
+        }
+        return
+    }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val accent = if (accentColor != Color.Unspecified) accentColor else MaterialTheme.colorScheme.primary
     val activeColor = lerp(accent, Color.White, 0.22f)
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val cornerRadius by animateDpAsState(
-        targetValue = if (isPressed) 14.dp else if (fullyRounded) 32.dp else 28.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "corner"
-    )
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1f,
-        label = "scale"
-    )
-
-    val buttonShape = RoundedCornerShape(cornerRadius)
 
     val frameFilters = remember {
         listOf(
@@ -3577,74 +3249,131 @@ fun AnimatedBleButton(
         )
     }
 
-    if (isActive) {
-        val transition = rememberInfiniteTransition(label = "spam")
-        val progress by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 600, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "progress"
-        )
-        val animBrush = Brush.horizontalGradient(
-            colors = listOf(
-                activeColor.copy(alpha = 0.6f + (1f - 0.6f) * progress),
-                activeColor.copy(alpha = 1f - (1f - 0.6f) * progress)
-            )
-        )
-        Button(
-            onClick = {
-                vibrate(context)
-                onClick()
-            },
-            modifier = modifier.height(56.dp).scale(scale),
-            shape = buttonShape,
-            interactionSource = interactionSource,
-            colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
-            contentPadding = PaddingValues()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(animBrush, buttonShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TintedFrameAnimation(
-                        frames = listOf(
-                            R.drawable.ble_hid_connected_15x15,
-                            R.drawable.ble_hid_connected_15x15
-                        ),
-                        modifier = Modifier.size(15.dp),
-                        frameDelayMs = blinkIntervalMs.coerceAtLeast(1L),
-                        frameFilters = frameFilters
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text, fontWeight = FontWeight.Bold, color = Color.Black)
-                }
+    val transition = rememberInfiniteTransition(label = "spam")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "progress"
+    )
+
+    if (isLiquidGlassChrome()) {
+        val pulseTint =
+            if (isActive) {
+                activeColor.copy(alpha = 0.75f + 0.25f * progress)
+            } else {
+                accent
             }
-        }
-    } else {
-        Button(
+        LiquidButton(
             onClick = {
                 vibrate(context)
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
-            modifier = modifier.height(56.dp).scale(scale),
-            shape = buttonShape,
-            interactionSource = interactionSource,
-            colors = ButtonDefaults.buttonColors(containerColor = accent)
+            backdrop = LocalLiquidGlassBackdrop.current!!,
+            modifier = modifier.fillMaxWidth(),
+            tint = pulseTint,
+            surfaceColor = pulseTint,
         ) {
             TintedFrameAnimation(
-                frames = listOf(R.drawable.ble_hid_connected_15x15),
+                frames = if (isActive) {
+                    listOf(
+                        R.drawable.ble_hid_connected_15x15,
+                        R.drawable.ble_hid_connected_15x15
+                    )
+                } else {
+                    listOf(R.drawable.ble_hid_connected_15x15)
+                },
                 modifier = Modifier.size(15.dp),
                 frameDelayMs = blinkIntervalMs.coerceAtLeast(1L),
-                frameFilters = listOf(frameFilters[0])
+                frameFilters = if (isActive) frameFilters else listOf(frameFilters[0])
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(text, fontWeight = FontWeight.Bold, color = Color.Black)
+            Text(
+                text = text,
+                fontWeight = FontWeight.Bold,
+                color = Color.Black,
+            )
+        }
+    } else {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+
+        val cornerRadius by animateDpAsState(
+            targetValue = if (isPressed) 14.dp else if (fullyRounded) 32.dp else 28.dp,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+            label = "corner"
+        )
+
+        val scale by animateFloatAsState(
+            targetValue = if (isPressed) 0.94f else 1f,
+            label = "scale"
+        )
+
+        val buttonShape = RoundedCornerShape(cornerRadius)
+
+        if (isActive) {
+            val animBrush = Brush.horizontalGradient(
+                colors = listOf(
+                    activeColor.copy(alpha = 0.6f + (1f - 0.6f) * progress),
+                    activeColor.copy(alpha = 1f - (1f - 0.6f) * progress)
+                )
+            )
+            AccentButton(
+                onClick = {
+                    vibrate(context)
+                    onClick()
+                },
+                modifier = modifier.height(56.dp).scale(scale),
+                shape = buttonShape,
+                interactionSource = interactionSource,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentPadding = PaddingValues()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(animBrush, buttonShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TintedFrameAnimation(
+                            frames = listOf(
+                                R.drawable.ble_hid_connected_15x15,
+                                R.drawable.ble_hid_connected_15x15
+                            ),
+                            modifier = Modifier.size(15.dp),
+                            frameDelayMs = blinkIntervalMs.coerceAtLeast(1L),
+                            frameFilters = frameFilters
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text, fontWeight = FontWeight.Bold, color = Color.Black)
+                    }
+                }
+            }
+        } else {
+            AccentButton(
+                onClick = {
+                    vibrate(context)
+                    onClick()
+                },
+                modifier = modifier.height(56.dp).scale(scale),
+                shape = buttonShape,
+                interactionSource = interactionSource,
+                colors = ButtonDefaults.buttonColors(containerColor = accent)
+            ) {
+                TintedFrameAnimation(
+                    frames = listOf(R.drawable.ble_hid_connected_15x15),
+                    modifier = Modifier.size(15.dp),
+                    frameDelayMs = blinkIntervalMs.coerceAtLeast(1L),
+                    frameFilters = listOf(frameFilters[0])
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text, fontWeight = FontWeight.Bold, color = Color.Black)
+            }
         }
     }
 }
@@ -3717,7 +3446,7 @@ fun LevelUpAnimation(
 }
 
 @Composable
-fun DolphyScreen(viewModel: DolphyViewModel) {
+fun DolphyScreen(viewModel: DolphyViewModel, navController: NavController? = null) {
     val dolphyState by viewModel.dolphyState.collectAsState()
     var showInfoDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -3746,7 +3475,7 @@ fun DolphyScreen(viewModel: DolphyViewModel) {
                 )
             },
             confirmButton = {
-                Button(onClick = { showInfoDialog = false }) {
+                AccentButton(onClick = { showInfoDialog = false }) {
                     Text(stringResource(R.string.ok))
                 }
             },
@@ -3762,7 +3491,7 @@ fun DolphyScreen(viewModel: DolphyViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = renameInput,
-                        onValueChange = { renameInput = it.replace("\n", "").take(10) },
+                        onValueChange = { renameInput = it.replace("\n", "").take(25) },
                         singleLine = true,
                         label = { Text(stringResource(R.string.passport_name_label)) },
                         shape = RoundedCornerShape(16.dp),
@@ -3776,7 +3505,7 @@ fun DolphyScreen(viewModel: DolphyViewModel) {
                 }
             },
             confirmButton = {
-                Button(
+                AccentButton(
                     onClick = {
                         DolphyRepository.setDolphinName(context, renameInput)
                         showRenameDialog = false
@@ -3787,7 +3516,7 @@ fun DolphyScreen(viewModel: DolphyViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) {
+                AccentButton(onClick = { showRenameDialog = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -3823,13 +3552,7 @@ fun DolphyScreen(viewModel: DolphyViewModel) {
                 modifier = Modifier
                     .matchParentSize()
                     .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.58f),
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)
-                            )
-                        )
+                        MaterialTheme.colorScheme.surfaceContainerHigh
                     )
             )
 
@@ -3900,16 +3623,38 @@ fun DolphyScreen(viewModel: DolphyViewModel) {
                             color = accentColor,
                             fontWeight = FontWeight.Bold
                         )
-                        IconButton(
-                            onClick = { showInfoDialog = true },
-                            modifier = Modifier.size(24.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                Icons.Filled.Info,
-                                contentDescription = "Stats",
-                                tint = accentColor.copy(alpha = 0.6f),
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (dolphyState.level >= 50) {
+                                DolphyIconButton(
+                                    onClick = { navController?.navigate("customize_animations") },
+                                    liquidTint = accentColor,
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Star,
+                                        contentDescription = "Customize Animations",
+                                        tint = if (isLiquidGlassChrome()) Color.Black
+                                        else accentColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            DolphyIconButton(
+                                onClick = { showInfoDialog = true },
+                                liquidTint = accentColor,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Info,
+                                    contentDescription = "Stats",
+                                    tint = if (isLiquidGlassChrome()) Color.Black
+                                    else accentColor.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
 
@@ -3917,7 +3662,7 @@ fun DolphyScreen(viewModel: DolphyViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.clickable {
-                            renameInput = dolphyState.dolphinName.take(10)
+                            renameInput = dolphyState.dolphinName.take(25)
                             showRenameDialog = true
                         }
                     ) {
@@ -3963,9 +3708,21 @@ fun DolphyScreen(viewModel: DolphyViewModel) {
 }
 fun vibrate(context: Context) {
     try {
-        val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
+                ?: (context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
         if (vibrator != null && vibrator.hasVibrator()) {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                try {
+                    vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+                } catch (e: Throwable) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE))
+                }
+            } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 vibrator.vibrate(VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
@@ -3981,11 +3738,11 @@ fun SettingsItem(onClick: (() -> Unit)? = null, content: @Composable RowScope.()
     val modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -3994,60 +3751,155 @@ fun SettingsItem(onClick: (() -> Unit)? = null, content: @Composable RowScope.()
     }
 }
 
+data class SettingColorOption(
+    val name: String,
+    val color: Color,
+    val isAdaptive: Boolean = false,
+)
+
+
 @Composable
 fun ConnectedButtonGroup(
     options: List<Pair<String, String>>,
     selectedValue: String,
     onValueSelected: (String) -> Unit,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.height(56.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.3f))
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(4.dp)) {
-            val tabWidth = maxWidth / options.size
-            val selectedIndex = options.indexOfFirst { it.second == selectedValue }.coerceAtLeast(0)
-
-            val indicatorOffset by animateDpAsState(
-                targetValue = tabWidth * selectedIndex,
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f),
-                label = "indicator"
+    ButtonGroup(modifier = modifier.fillMaxWidth()) {
+        options.forEach { (label, value) ->
+            toggleableItem(
+                selectedValue == value,
+                label,
+                { if (it) onValueSelected(value) },
+                {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selectedValue == value) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                },
+                1f,
+                true,
             )
+        }
+    }
+}
 
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccentColorCarousel(
+    options: List<SettingColorOption>,
+    isAdaptiveColor: Boolean,
+    currentAccent: Color,
+    onSelect: (SettingColorOption) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selectedIndex = options.indexOfFirst { opt ->
+        if (opt.isAdaptive) isAdaptiveColor
+        else !isAdaptiveColor && currentAccent.toArgb() == opt.color.toArgb()
+    }.coerceAtLeast(0)
+
+    val carouselState = rememberCarouselState(
+        initialItem = selectedIndex,
+        itemCount = { options.size },
+    )
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(selectedIndex) {
+        if (carouselState.currentItem != selectedIndex) {
+            carouselState.animateScrollToItem(selectedIndex)
+        }
+    }
+
+    val adaptiveBrush = remember {
+        Brush.linearGradient(
+            listOf(
+                Color(0xFFFF1744),
+                Color(0xFFFFEA00),
+                Color(0xFF00E676),
+                Color(0xFF2979FF),
+                Color(0xFFD500F9),
+                Color(0xFFFF1744),
+            ),
+        )
+    }
+
+    val itemShape = RoundedCornerShape(28.dp)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp)),
+    ) {
+        HorizontalMultiBrowseCarousel(
+            state = carouselState,
+            preferredItemWidth = 72.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .clip(RoundedCornerShape(28.dp)),
+            itemSpacing = 4.dp,
+            minSmallItemWidth = 28.dp,
+            maxSmallItemWidth = 48.dp,
+            contentPadding = PaddingValues(horizontal = 0.dp),
+        ) { index ->
+            val option = options[index]
+            val selected = if (option.isAdaptive) {
+                isAdaptiveColor
+            } else {
+                !isAdaptiveColor && currentAccent.toArgb() == option.color.toArgb()
+            }
+            val drawInfo = carouselItemDrawInfo
+            val sizeFraction = run {
+                val max = drawInfo.maxSize
+                val min = drawInfo.minSize
+                val size = drawInfo.size
+                if (max > min) ((size - min) / (max - min)).coerceIn(0f, 1f) else 1f
+            }
+            val parallaxX = (0.5f - sizeFraction) * 12f
 
             Box(
                 modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(tabWidth)
                     .fillMaxHeight()
-                    .background(accentColor, CircleShape)
-            )
-
-            Row(modifier = Modifier.fillMaxSize()) {
-                options.forEachIndexed { index, (label, value) ->
-                    val isSelected = selectedValue == value
-                    val textColor by animateColorAsState(
-                        targetValue = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        label = "text"
-                    )
-
+                    .fillMaxWidth()
+                    .maskClip(itemShape)
+                    .clickable {
+                        onSelect(option)
+                        scope.launch { carouselState.animateScrollToItem(index) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = parallaxX
+                            scaleX = 1.08f
+                            scaleY = 1.06f
+                        }
+                        .then(
+                            if (option.isAdaptive) {
+                                Modifier.background(adaptiveBrush)
+                            } else {
+                                Modifier.background(option.color)
+                            },
+                        ),
+                )
+                if (selected) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .clickable { onValueSelected(value) },
-                        contentAlignment = Alignment.Center
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.28f)),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = textColor,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.fillMaxSize(0.55f),
                         )
                     }
                 }
@@ -4098,7 +3950,21 @@ fun GradientButton(
     val context = LocalContext.current
     val useFlatOrangeStyle = flatOrangeStyle && accentColor.toArgb() == OrangeAccent.toArgb()
 
-
+    if (isLiquidGlassChrome() && enabled) {
+        val tint = if (isActive) lerp(accentColor, Color.White, 0.22f) else accentColor
+        LiquidButton(
+            onClick = {
+                vibrate(context)
+                onClick()
+            },
+            backdrop = LocalLiquidGlassBackdrop.current!!,
+            modifier = modifier.fillMaxWidth(),
+            tint = tint,
+            surfaceColor = tint,
+        ) {
+            Text(text = text, fontWeight = FontWeight.Bold, color = Color.Black)
+        }
+    } else {
     val gradientColors = getGradientColors(accentColor)
 
     val animBrush = if (useFlatOrangeStyle) {
@@ -4127,7 +3993,7 @@ fun GradientButton(
         )
     }
 
-    Button(
+    AccentButton(
         onClick = {
             vibrate(context)
             onClick()
@@ -4135,7 +4001,7 @@ fun GradientButton(
         modifier = modifier,
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.Black),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface),
         contentPadding = PaddingValues()
     ) {
         Box(
@@ -4146,6 +4012,7 @@ fun GradientButton(
         ) {
             Text(text = text, fontWeight = FontWeight.Bold, color = Color.Black)
         }
+    }
     }
 }
 
@@ -4160,50 +4027,70 @@ fun ModernGradientButton(
     isActive: Boolean = false
 ) {
     val context = LocalContext.current
-
-    val infiniteTransition = rememberInfiniteTransition()
-    val animProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "buttonPulse"
-    )
-
-    val animBrush = if (isActive) {
-        Brush.horizontalGradient(
-            colors = listOf(
-                GreenSuccess,
-                GreenSuccess.copy(alpha = 0.8f)
-            )
-        )
-    } else {
-        Brush.horizontalGradient(
-            colors = listOf(
-                accentColor,
-                accentColor.copy(alpha = 0.8f)
-            )
-        )
-    }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(brush = animBrush)
-            .clickable(enabled = enabled) {
+    if (isLiquidGlassChrome() && enabled) {
+        val tint = if (isActive) GreenSuccess else accentColor
+        LiquidButton(
+            onClick = {
                 vibrate(context)
                 onClick()
             },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            fontWeight = FontWeight.Bold,
-            color = Color.Black,
-            style = MaterialTheme.typography.titleMedium
+            backdrop = LocalLiquidGlassBackdrop.current!!,
+            modifier = modifier.fillMaxWidth(),
+            tint = tint,
+            surfaceColor = tint,
+        ) {
+            Text(
+                text = text,
+                fontWeight = FontWeight.Bold,
+                color = Color.Black,
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+    } else {
+        val infiniteTransition = rememberInfiniteTransition()
+        val animProgress by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "buttonPulse"
         )
+
+        val animBrush = if (isActive) {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    GreenSuccess,
+                    GreenSuccess.copy(alpha = 0.8f)
+                )
+            )
+        } else {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    accentColor,
+                    accentColor.copy(alpha = 0.8f)
+                )
+            )
+        }
+
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(brush = animBrush)
+                .clickable(enabled = enabled) {
+                    vibrate(context)
+                    onClick()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                fontWeight = FontWeight.Bold,
+                color = Color.Black,
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
     }
 }
 
@@ -4216,9 +4103,9 @@ fun FeatureCard(
     accentColor: Color
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().border(1.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = CardBackgroundDark.copy(alpha = 0.6f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ),
         shape = RoundedCornerShape(12.dp)
     ) {
@@ -4256,7 +4143,7 @@ fun FeatureCard(
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextGray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -4316,7 +4203,7 @@ fun DeviceSelectionButton(viewModel: SpamViewModel, selectedDevice: BluetoothDev
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(stringResource(R.string.hid_scanning), color = TextGray)
+                        Text(stringResource(R.string.hid_scanning), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (isScanningDevices) {
                             DolphyCircularProgressIndicator(
                                 modifier = Modifier.size(22.dp),
@@ -4346,7 +4233,7 @@ fun DeviceSelectionButton(viewModel: SpamViewModel, selectedDevice: BluetoothDev
                     }
                 }
             },
-            confirmButton = {}, dismissButton = { Button(onClick = { showDeviceDialog = false }) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = {}, dismissButton = { AccentButton(onClick = { showDeviceDialog = false }) { Text(stringResource(R.string.cancel)) } },
             containerColor = MaterialTheme.colorScheme.surface
         )
     }
@@ -4393,7 +4280,7 @@ fun DeviceItem(device: BluetoothDevice, onDeviceSelected: (BluetoothDevice) -> U
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = "Device Type", tint = TextGray)
+        Icon(icon, contentDescription = "Device Type", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -4403,7 +4290,7 @@ fun DeviceItem(device: BluetoothDevice, onDeviceSelected: (BluetoothDevice) -> U
             )
             Text(
                 text = "${device.address} • $deviceTypeText",
-                color = TextGray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -4470,10 +4357,9 @@ fun OnboardingSetupScreen(viewModel: SpamViewModel) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .border(1.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
+                    .padding(horizontal = 8.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = CardBackgroundDark.copy(alpha = 0.8f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ),
                 shape = RoundedCornerShape(16.dp)
             ) {
@@ -4501,7 +4387,7 @@ fun OnboardingSetupScreen(viewModel: SpamViewModel) {
                       Text(
                           text = stringResource(R.string.privacy_bt_rename_tip),
                           style = MaterialTheme.typography.bodyMedium,
-                          color = TextGray,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
                           textAlign = TextAlign.Center
                       )
 
@@ -4566,7 +4452,7 @@ fun OnboardingSetupScreen(viewModel: SpamViewModel) {
                                 .padding(horizontal = 4.dp)
                                 .size(if (index == 1) 10.dp else 8.dp)
                                 .background(
-                                    color = if (index == 1) accentColor else TextGray.copy(alpha = 0.5f),
+                                    color = if (index == 1) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                     shape = CircleShape
                                 )
                         )
@@ -4577,698 +4463,15 @@ fun OnboardingSetupScreen(viewModel: SpamViewModel) {
     }
 }
 
-class SpamViewModelFactory(private val application: Application) : ViewModelProvider.Factory {
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(SpamViewModel::class.java)) {
-            @Suppress("UNCHECKED_CAST")
-            return SpamViewModel(application) as T
-        }
-        throw IllegalArgumentException("Unknown ViewModel class")
+@Composable
+fun BluetoothContainerScreen(viewModel: SpamViewModel, navController: NavController) {
+    BluetoothPermissionGate(advertise = true, onBack = { navController.navigate("other") }) {
+        LaunchedEffect(Unit) { viewModel.onPermissionsGranted() }
+        BluetoothContainerContent(viewModel, navController)
     }
 }
 
-class SpamViewModel(private val application: Application) : AndroidViewModel(application) {
-
-    private val prefs: SharedPreferences = application.getSharedPreferences("DolphyPrefs", Context.MODE_PRIVATE)
-
-    private val _onboardingCompleted = MutableStateFlow(prefs.getBoolean("onboarding_completed", false))
-    val onboardingCompleted = _onboardingCompleted.asStateFlow()
-
-    private val _lastSeenVersion = MutableStateFlow(prefs.getString("last_seen_version", ""))
-    val lastSeenVersion = _lastSeenVersion.asStateFlow()
-
-    fun completeWelcomeDialog() {
-
-
-        val version = runCatching {
-            application.packageManager.getPackageInfo(application.packageName, 0).versionName
-        }.getOrNull()?.takeIf { !it.isNullOrBlank() } ?: "2.3"
-        _lastSeenVersion.value = version
-        _onboardingCompleted.value = true
-        prefs.edit()
-            .putString("last_seen_version", version)
-            .putBoolean("onboarding_completed", true)
-            .apply()
-    }
-
-
-    private val _themeMode = MutableStateFlow(prefs.getInt("theme_mode", 0))
-    val themeMode: StateFlow<Int> = _themeMode
-
-
-    private val _isDarkThemeLegacy = MutableStateFlow(prefs.getBoolean("is_dark_theme", true))
-    val isDarkThemeLegacy: StateFlow<Boolean> = _isDarkThemeLegacy
-
-
-    private val _isDarkTheme = MutableStateFlow(
-        when (prefs.getInt("theme_mode", 0)) {
-            1 -> true
-            2 -> false
-            else -> prefs.getBoolean("is_dark_theme", true)
-        }
-    )
-    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme
-
-    private val _isCustomBackgroundEnabled = MutableStateFlow(prefs.getBoolean("custom_bg_enabled", false))
-    val isCustomBackgroundEnabled: StateFlow<Boolean> = _isCustomBackgroundEnabled
-
-    private val _customBackgroundUri = MutableStateFlow<Uri?>(prefs.getString("custom_bg_uri", null)?.toUri())
-    val customBackgroundUri: StateFlow<Uri?> = _customBackgroundUri
-
-    private val _accentColor = MutableStateFlow(Color(prefs.getInt("accent_color", OrangeAccent.toArgb())))
-    val accentColor: StateFlow<Color> = _accentColor
-
-    private val _isAdaptiveColor = MutableStateFlow(prefs.getBoolean("is_adaptive_color", true))
-    val isAdaptiveColor: StateFlow<Boolean> = _isAdaptiveColor
-
-    private val _flipperFontEnabled = MutableStateFlow(prefs.getBoolean("flipper_font_enabled", true))
-    val flipperFontEnabled: StateFlow<Boolean> = _flipperFontEnabled
-    private val _flipperFontScale = MutableStateFlow(prefs.getFloat("flipper_font_scale", 1.08f))
-    val flipperFontScale: StateFlow<Float> = _flipperFontScale
-    private val _appIconId = MutableStateFlow(prefs.getString("app_icon_id", "default") ?: "default")
-    val appIconId: StateFlow<String> = _appIconId
-    private val _glassNavEnabled = MutableStateFlow(prefs.getBoolean("glass_nav_enabled", true))
-    val glassNavEnabled: StateFlow<Boolean> = _glassNavEnabled
-    private val _animatedBackgroundEnabled = MutableStateFlow(prefs.getBoolean("animated_background_enabled", false))
-    val animatedBackgroundEnabled: StateFlow<Boolean> = _animatedBackgroundEnabled
-    private val _expressiveEnabled = MutableStateFlow(prefs.getBoolean("md3_expressive", false))
-    val expressiveEnabled: StateFlow<Boolean> = _expressiveEnabled
-    private val _appLanguage = MutableStateFlow(prefs.getString("app_language", "ru") ?: "ru")
-    val appLanguage: StateFlow<String> = _appLanguage
-    private val _cyclicDolphinAnimationEnabled = MutableStateFlow(prefs.getBoolean("cyclic_dolphin_animation_enabled", false))
-    val cyclicDolphinAnimationEnabled: StateFlow<Boolean> = _cyclicDolphinAnimationEnabled
-    private val _quickStartupEnabled = MutableStateFlow(prefs.getBoolean("quick_startup_enabled", false))
-    val quickStartupEnabled: StateFlow<Boolean> = _quickStartupEnabled
-
-    private val _hidTouchpadSensitivityMove = MutableStateFlow(prefs.getFloat("hid_touchpad_sensitivity_move", 1.5f))
-    val hidTouchpadSensitivityMove: StateFlow<Float> = _hidTouchpadSensitivityMove
-
-    private val _hidTouchpadSensitivityScroll = MutableStateFlow(prefs.getFloat("hid_touchpad_sensitivity_scroll", 0.4f))
-    val hidTouchpadSensitivityScroll: StateFlow<Float> = _hidTouchpadSensitivityScroll
-
-    private val _isNameSpoofingEnabled = MutableStateFlow(prefs.getBoolean("is_name_spoofing_enabled", false))
-    val isNameSpoofingEnabled: StateFlow<Boolean> = _isNameSpoofingEnabled
-
-    private val _spoofedName = MutableStateFlow(prefs.getString("spoofed_name", Build.MODEL) ?: Build.MODEL)
-    val spoofedName: StateFlow<String> = _spoofedName
-
-    fun completeOnboarding() {
-        prefs.edit { putBoolean("onboarding_completed", true) }
-        _onboardingCompleted.value = true
-    }
-
-    fun setDarkTheme(isDark: Boolean) {
-        prefs.edit { putBoolean("is_dark_theme", isDark) }
-        _isDarkThemeLegacy.value = isDark
-        if (_themeMode.value == 0) {
-            _isDarkTheme.value = isDark
-        }
-    }
-
-    fun setThemeMode(mode: Int) {
-        prefs.edit { putInt("theme_mode", mode) }
-        _themeMode.value = mode
-        _isDarkTheme.value = when (mode) {
-            1 -> true
-            2 -> false
-            else -> prefs.getBoolean("is_dark_theme", true)
-        }
-    }
-
-    fun setCustomBackgroundEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean("custom_bg_enabled", enabled) }
-        _isCustomBackgroundEnabled.value = enabled
-    }
-
-    fun setCustomBackgroundUri(uri: Uri) {
-        prefs.edit { putString("custom_bg_uri", uri.toString()) }
-        _customBackgroundUri.value = uri
-    }
-
-    fun setAccentColor(color: Color) {
-        prefs.edit {
-            putInt("accent_color", color.toArgb())
-            putBoolean("is_adaptive_color", false)
-        }
-        _accentColor.value = color
-        _isAdaptiveColor.value = false
-    }
-
-    fun setAdaptiveColor(enabled: Boolean) {
-        prefs.edit { putBoolean("is_adaptive_color", enabled) }
-        _isAdaptiveColor.value = enabled
-    }
-
-    private fun getSystemAccentColor(): Color {
-        return try {
-            val baseColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-
-                val context = getApplication<Application>().applicationContext
-                val colorInt = context.resources.getColor(android.R.color.system_accent1_500, context.theme)
-                Color(colorInt)
-            } else {
-                OrangeAccent
-            }
-
-
-            lerp(baseColor, OrangeAccent, 0.35f)
-        } catch (e: Exception) {
-            OrangeAccent
-        }
-    }
-
-    fun setFlipperFontEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean("flipper_font_enabled", enabled) }
-        _flipperFontEnabled.value = enabled
-    }
-
-    fun setFlipperFontScale(scale: Float) {
-        val clamped = scale.coerceIn(0.9f, 1.4f)
-        prefs.edit { putFloat("flipper_font_scale", clamped) }
-        _flipperFontScale.value = clamped
-    }
-
-    fun setAppIcon(iconId: String) {
-        val selected = appIconOptions.firstOrNull { it.id == iconId } ?: return
-        val pm = application.packageManager
-        appIconOptions.forEach { option ->
-            val state = if(option.id == selected.id) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } else {
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            }
-            pm.setComponentEnabledSetting(
-                ComponentName(application, option.aliasClassName),
-                state,
-                PackageManager.DONT_KILL_APP
-            )
-        }
-        prefs.edit { putString("app_icon_id", selected.id) }
-        _appIconId.value = selected.id
-    }
-
-    fun setGlassNavEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean("glass_nav_enabled", enabled) }
-        _glassNavEnabled.value = enabled
-    }
-
-    fun setAnimatedBackgroundEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean("animated_background_enabled", enabled) }
-        _animatedBackgroundEnabled.value = enabled
-    }
-
-    fun setExpressiveEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean("md3_expressive", enabled) }
-        _expressiveEnabled.value = enabled
-    }
-
-    fun setAppLanguage(language: String) {
-        val normalized = if (language == "en") "en" else "ru"
-        prefs.edit { putString("app_language", normalized) }
-        _appLanguage.value = normalized
-    }
-
-    fun setCyclicDolphinAnimationEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean("cyclic_dolphin_animation_enabled", enabled) }
-        _cyclicDolphinAnimationEnabled.value = enabled
-    }
-
-    fun setQuickStartupEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean("quick_startup_enabled", enabled) }
-        _quickStartupEnabled.value = enabled
-    }
-
-    fun setHidTouchpadSensitivityMove(value: Float) {
-        prefs.edit { putFloat("hid_touchpad_sensitivity_move", value) }
-        _hidTouchpadSensitivityMove.value = value
-    }
-
-    fun setHidTouchpadSensitivityScroll(value: Float) {
-        prefs.edit { putFloat("hid_touchpad_sensitivity_scroll", value) }
-        _hidTouchpadSensitivityScroll.value = value
-    }
-
-    fun setNameSpoofingEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean("is_name_spoofing_enabled", enabled) }
-        _isNameSpoofingEnabled.value = enabled
-
-        if (enabled) {
-            applyNameSpoofing(_spoofedName.value)
-        }
-    }
-
-    private fun applyNameSpoofing(name: String) {
-        viewModelScope.launch(Dispatchers.Main) {
-            try {
-                bluetoothAdapter?.name = name
-                Log.d("SpamViewModel", "Name updated to: $name")
-            } catch (e: SecurityException) {
-                Log.e("SpamViewModel", "No permission for name change", e)
-            } catch (e: Exception) {
-                Log.e("SpamViewModel", "Failed to apply spoofing", e)
-            }
-        }
-    }
-
-    fun setSpoofedName(name: String) {
-        prefs.edit { putString("spoofed_name", name) }
-        _spoofedName.value = name
-    }
-
-    private val bluetoothManager: BluetoothManager = application.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-    private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager.adapter
-    private val advertiser: BluetoothLeAdvertiser? = bluetoothAdapter?.bluetoothLeAdvertiser
-    private val bleScanner: BluetoothLeScanner? = bluetoothAdapter?.bluetoothLeScanner
-
-    private val _discoveredDevices = MutableStateFlow<List<BluetoothDevice>>(emptyList())
-    val discoveredDevices: StateFlow<List<BluetoothDevice>> = _discoveredDevices
-    private val _isScanningDevices = MutableStateFlow(false)
-    val isScanningDevices: StateFlow<Boolean> = _isScanningDevices
-
-    private val _selectedDevice = MutableStateFlow<BluetoothDevice?>(null)
-    val selectedDevice: StateFlow<BluetoothDevice?> = _selectedDevice
-
-    private val _isSpamming = MutableStateFlow(false)
-    val isSpamming: StateFlow<Boolean> = _isSpamming
-
-    private val _deviceName = MutableStateFlow("")
-    val deviceName: StateFlow<String> = _deviceName
-
-    private val _sliderValue = MutableStateFlow(0f)
-    val sliderValue: StateFlow<Float> = _sliderValue
-
-    private var classicSpamRunnable: Runnable? = null
-
-    private val _bleSpamStates = MutableStateFlow(mapOf("iPhone" to false, "Samsung" to false, "Windows" to false, "Xiaomi" to false))
-    val bleSpamStates = _bleSpamStates.asStateFlow()
-
-    private val _bleSpamming = MutableStateFlow(false)
-    val bleSpamming: StateFlow<Boolean> = _bleSpamming
-
-    val bleDelay: StateFlow<Int> = BleSpamRuntime.bleDelay
-    val spammingStates: StateFlow<Map<Pair<SpamType, Any?>, Boolean>> = BleSpamRuntime.spammingStates
-    val kitchenSinkActive: StateFlow<Boolean> = BleSpamRuntime.kitchenSinkActive
-
-    private val _bleTabIndex = MutableStateFlow(0)
-    val bleTabIndex: StateFlow<Int> = _bleTabIndex
-
-    private val _advertisePresets = MutableStateFlow(loadAdvertisePresets())
-    val advertisePresets: StateFlow<List<AdvertisePreset>> = _advertisePresets.asStateFlow()
-
-    private val _activeAdvertisePresetId = MutableStateFlow<Long?>(null)
-    val activeAdvertisePresetId: StateFlow<Long?> = _activeAdvertisePresetId.asStateFlow()
-
-    private var customAdvertiseCallback: AdvertiseCallback? = null
-    private var customAdvertiseLoopRunnable: Runnable? = null
-
-    private val _hasPermissions = MutableStateFlow(false)
-    val hasPermissions: StateFlow<Boolean> = _hasPermissions
-
-    private val _bluetoothEnabled = MutableStateFlow(false)
-    val bluetoothEnabled: StateFlow<Boolean> = _bluetoothEnabled
-
-    private val handler = Handler(Looper.getMainLooper())
-    private val advertiseCallback = object : AdvertiseCallback() {}
-
-    private val bluetoothStateReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
-                val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
-                _bluetoothEnabled.value = state == BluetoothAdapter.STATE_ON
-            }
-        }
-    }
-
-    private val discoveryReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                BluetoothDevice.ACTION_FOUND -> {
-                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                    }
-                    device?.let { foundDevice ->
-                        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
-                        if (!_discoveredDevices.value.any { it.address == foundDevice.address }) {
-                            _discoveredDevices.value += foundDevice
-                        }
-                    }
-                }
-                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
-                    _isScanningDevices.value = false
-                }
-            }
-        }
-    }
-
-    private val bleScanCallback = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            result.device?.let { scannedDevice ->
-                if (ActivityCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
-                if (!_discoveredDevices.value.any { it.address == scannedDevice.address }) {
-                    _discoveredDevices.value += scannedDevice
-                }
-            }
-        }
-
-        override fun onBatchScanResults(results: List<ScanResult>) {
-            results.forEach { result ->
-                result.device?.let { scannedDevice ->
-                    if (ActivityCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return@forEach
-                    if (!_discoveredDevices.value.any { it.address == scannedDevice.address }) {
-                        _discoveredDevices.value += scannedDevice
-                    }
-                }
-            }
-        }
-
-        override fun onScanFailed(errorCode: Int) {
-            _isScanningDevices.value = false
-        }
-    }
-
-
-    init {
-        BleSpamRuntime.init(application)
-        runCatching { setAppIcon(_appIconId.value) }
-        checkBluetoothState()
-        application.registerReceiver(bluetoothStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
-        val discoveryFilter = IntentFilter().apply {
-            addAction(BluetoothDevice.ACTION_FOUND)
-            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            application.registerReceiver(discoveryReceiver, discoveryFilter, Context.RECEIVER_EXPORTED)
-        } else {
-            application.registerReceiver(discoveryReceiver, discoveryFilter)
-        }
-    }
-
-    private fun checkBluetoothState() {
-        _bluetoothEnabled.value = bluetoothAdapter?.isEnabled ?: false
-    }
-
-    fun onPermissionsGranted() { _hasPermissions.value = true; checkBluetoothState() }
-    fun onPermissionsDenied() { _hasPermissions.value = false }
-    fun onDeviceNameChanged(newName: String) { _deviceName.value = newName }
-    fun onSliderValueChanged(newValue: Float) { _sliderValue.value = newValue }
-    fun selectDevice(device: BluetoothDevice) { _selectedDevice.value = device }
-
-    fun startDeviceScan() {
-        if (!_hasPermissions.value || !_bluetoothEnabled.value) return
-        if (ActivityCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) return
-        if (ActivityCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
-
-        if (bluetoothAdapter?.isDiscovering == true) {
-            runCatching { bluetoothAdapter?.cancelDiscovery() }
-        }
-        bleScanner?.stopScan(bleScanCallback)
-
-        _discoveredDevices.value = emptyList()
-        runCatching {
-            bluetoothAdapter?.bondedDevices?.forEach { bonded ->
-                if (!_discoveredDevices.value.any { it.address == bonded.address }) {
-                    _discoveredDevices.value += bonded
-                }
-            }
-        }
-
-
-        val classicStarted = bluetoothAdapter?.startDiscovery() == true
-
-
-        bleScanner?.startScan(bleScanCallback)
-
-        _isScanningDevices.value = classicStarted
-    }
-
-    fun startSpam() {
-        if (!_hasPermissions.value || !_bluetoothEnabled.value || _selectedDevice.value == null) return
-        if (ActivityCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
-
-        _selectedDevice.value?.let { device ->
-            classicSpamRunnable = object : Runnable {
-                override fun run() {
-                    if (ActivityCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
-                    device.createBond()
-                    handler.postDelayed(this, _sliderValue.value.toLong().coerceAtLeast(50))
-                }
-            }
-            handler.post(classicSpamRunnable!!)
-            _isSpamming.value = true
-        }
-    }
-
-    fun stopSpam() {
-        classicSpamRunnable?.let { handler.removeCallbacks(it) }
-        _isSpamming.value = false
-    }
-
-    fun setBleDelay(delay: Int) {
-        BleSpamRuntime.setBleDelay(delay)
-    }
-
-    fun setBleTabIndex(index: Int) {
-        _bleTabIndex.value = index
-    }
-
-    fun addAdvertisePreset(
-        name: String,
-        companyCode: Int,
-        payloadHex: String,
-        randomizeMac: Boolean,
-        intervalMs: Int
-    ) {
-        val newPreset = AdvertisePreset(
-            id = System.nanoTime(),
-            name = name,
-            companyCode = companyCode,
-            payloadHex = payloadHex,
-            randomizeMac = randomizeMac,
-            intervalMs = intervalMs
-        )
-        _advertisePresets.value = _advertisePresets.value + newPreset
-        persistAdvertisePresets(_advertisePresets.value)
-    }
-
-    fun updateAdvertisePreset(updated: AdvertisePreset) {
-        _advertisePresets.value = _advertisePresets.value.map { current ->
-            if (current.id == updated.id) updated else current
-        }
-        persistAdvertisePresets(_advertisePresets.value)
-    }
-
-    fun deleteAdvertisePreset(presetId: Long) {
-        if (_activeAdvertisePresetId.value == presetId) {
-            stopAdvertisePreset()
-        }
-        _advertisePresets.value = _advertisePresets.value.filterNot { it.id == presetId }
-        persistAdvertisePresets(_advertisePresets.value)
-    }
-
-    fun startAdvertisePreset(presetId: Long): AdvertiseStartResult {
-        val preset = _advertisePresets.value.firstOrNull { it.id == presetId }
-            ?: return AdvertiseStartResult.Error(application.getString(R.string.error_preset_not_found))
-
-        if (_activeAdvertisePresetId.value != null) {
-            return AdvertiseStartResult.Error(application.getString(R.string.error_advertising_already_running))
-        }
-
-        if (!hasAdvertisePermissions()) {
-            return AdvertiseStartResult.PermissionRequired
-        }
-
-        if (bluetoothAdapter?.isEnabled != true) {
-            return AdvertiseStartResult.Error(application.getString(R.string.error_enable_bluetooth_first))
-        }
-
-        if (bluetoothAdapter?.isMultipleAdvertisementSupported != true) {
-            return AdvertiseStartResult.Error(application.getString(R.string.error_ble_advertising_unsupported))
-        }
-
-        val payloadBytes = try {
-            HexUtils.hexToByteArray(preset.payloadHex)
-        } catch (e: IllegalArgumentException) {
-            return AdvertiseStartResult.Error(e.message ?: application.getString(R.string.error_invalid_hex_payload))
-        }
-
-        if (payloadBytes.size + 4 > 31) {
-            return AdvertiseStartResult.Error(application.getString(R.string.error_payload_too_long_legacy))
-        }
-
-        val startError = startAdvertiseCycleOnce(preset, payloadBytes)
-        if (startError != null) return AdvertiseStartResult.Error(startError)
-
-        customAdvertiseLoopRunnable = object : Runnable {
-            override fun run() {
-                if (_activeAdvertisePresetId.value != preset.id) return
-                stopCustomAdvertiseInternal(clearActive = false)
-                val error = startAdvertiseCycleOnce(preset, payloadBytes)
-                if (error != null) {
-                    stopAdvertisePreset()
-                    return
-                }
-                val jitter = if (preset.randomizeMac) (0..80).random() else 0
-                handler.postDelayed(this, (preset.intervalMs + jitter).toLong())
-            }
-        }
-        handler.postDelayed(customAdvertiseLoopRunnable!!, preset.intervalMs.toLong())
-        return AdvertiseStartResult.Started
-    }
-
-    fun stopAdvertisePreset() {
-        stopCustomAdvertiseInternal(clearActive = true)
-    }
-
-    private fun startAdvertiseCycleOnce(preset: AdvertisePreset, payloadBytes: ByteArray): String? {
-        val bleAdvertiser = advertiser ?: return application.getString(R.string.error_advertiser_unavailable)
-        val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-            .setConnectable(false)
-            .setTimeout(0)
-            .build()
-        val data = AdvertiseData.Builder()
-            .setIncludeDeviceName(false)
-            .setIncludeTxPowerLevel(false)
-            .addManufacturerData(preset.companyCode, payloadBytes)
-            .build()
-
-        val callback = object : AdvertiseCallback() {
-            override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-                _activeAdvertisePresetId.value = preset.id
-            }
-
-            override fun onStartFailure(errorCode: Int) {
-                _activeAdvertisePresetId.value = null
-            }
-        }
-
-        customAdvertiseCallback = callback
-        return try {
-            bleAdvertiser.startAdvertising(settings, data, callback)
-            null
-        } catch (_: SecurityException) {
-            application.getString(R.string.error_no_ble_advertise_permission)
-        } catch (t: Throwable) {
-            application.getString(R.string.error_advertising_start, t.message ?: "")
-        }
-    }
-
-    private fun stopCustomAdvertiseInternal(clearActive: Boolean) {
-        customAdvertiseLoopRunnable?.let { handler.removeCallbacks(it) }
-        customAdvertiseLoopRunnable = null
-        customAdvertiseCallback?.let { callback ->
-            try {
-                advertiser?.stopAdvertising(callback)
-            } catch (_: SecurityException) {
-
-            }
-        }
-        customAdvertiseCallback = null
-        if (clearActive) {
-            _activeAdvertisePresetId.value = null
-        }
-    }
-
-    private fun hasAdvertisePermissions(): Boolean {
-        val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_ADVERTISE,
-                Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            )
-        } else {
-            arrayOf(
-                Manifest.permission.BLUETOOTH,
-                Manifest.permission.BLUETOOTH_ADMIN,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            )
-        }
-        return required.all {
-            ActivityCompat.checkSelfPermission(application, it) == PackageManager.PERMISSION_GRANTED
-        }
-    }
-
-    private fun loadAdvertisePresets(): List<AdvertisePreset> {
-        val raw = prefs.getString("advertise_presets_json", "[]") ?: "[]"
-        val array = JSONArray(raw)
-        val result = mutableListOf<AdvertisePreset>()
-        for (i in 0 until array.length()) {
-            val item = array.optJSONObject(i) ?: continue
-            result += AdvertisePreset(
-                id = item.optLong("id"),
-                name = item.optString("name"),
-                companyCode = item.optInt("companyCode"),
-                payloadHex = item.optString("payloadHex"),
-                randomizeMac = item.optBoolean("randomizeMac", true),
-                intervalMs = item.optInt("intervalMs", 200)
-            )
-        }
-        return result
-    }
-
-    private fun persistAdvertisePresets(items: List<AdvertisePreset>) {
-        val array = JSONArray()
-        items.forEach { preset ->
-            array.put(
-                JSONObject().apply {
-                    put("id", preset.id)
-                    put("name", preset.name)
-                    put("companyCode", preset.companyCode)
-                    put("payloadHex", preset.payloadHex)
-                    put("randomizeMac", preset.randomizeMac)
-                    put("intervalMs", preset.intervalMs)
-                }
-            )
-        }
-        prefs.edit { putString("advertise_presets_json", array.toString()) }
-    }
-
-    fun toggleBleSpam(type: SpamType, subtype: Any?) {
-        BleSpamRuntime.toggleBleSpam(type, subtype)
-    }
-
-    fun stopAllBleSpam() {
-        BleSpamRuntime.stopAllBleSpam()
-    }
-
-    fun toggleKitchenSink() {
-        BleSpamRuntime.toggleKitchenSink()
-    }
-
-    private fun getAdvertiseDataFor(brand: String): AdvertiseData {
-        val builder = AdvertiseData.Builder().setIncludeDeviceName(false)
-        when (brand) {
-            "iPhone" -> {
-                val manufacturerData = byteArrayOf(0x4C, 0x00, 0x02, 0x0F, 0x07, 0x19, 0x01, 0x07, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
-                builder.addManufacturerData(0x004C, manufacturerData.drop(2).toByteArray())
-            }
-            "Samsung" -> {
-                builder.addServiceUuid(ParcelUuid.fromString("0000FE2C-0000-1000-8000-00805F9B34FB"))
-                builder.addServiceData(ParcelUuid.fromString("0000FE2C-0000-1000-8000-00805F9B34FB"), byteArrayOf(0x01, 0x23, 0x45))
-            }
-            "Windows" -> {
-                val manufacturerData = byteArrayOf(0x06, 0x00, 0x03, 0x00, 0x80.toByte())
-                builder.addManufacturerData(0x0006, manufacturerData.drop(2).toByteArray())
-            }
-        }
-        return builder.build()
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        try {
-            application.unregisterReceiver(discoveryReceiver)
-            application.unregisterReceiver(bluetoothStateReceiver)
-        } catch (e: Exception) {   }
-        bleScanner?.stopScan(bleScanCallback)
-        stopSpam()
-        stopAllBleSpam()
-        stopAdvertisePreset()
-    }
+@Composable
+fun BleSectionScreen(section: BleSection, onBack: () -> Unit) {
+    BluetoothPermissionGate(advertise = true, onBack = onBack) { BleSectionContent(section, onBack) }
 }
-
-

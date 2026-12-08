@@ -1,7 +1,10 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 package com.droid.dolphy
 
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.MaterialShapes
 
 import android.content.Context
 import android.content.res.Resources
@@ -11,7 +14,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.OpenableColumns
 import android.util.Log
-import android.hardware.ConsumerIrManager
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,7 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.List as ListIcon
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -84,8 +87,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Shape
 
+import com.droid.dolphy.BlurHeaderBox
+import com.droid.dolphy.M3SegmentedListItem
+import com.droid.dolphy.M3SegmentedListItemSpacing
 import com.droid.dolphy.MaterialCard
+import com.droid.dolphy.m3SegmentedItems
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -123,9 +138,6 @@ fun LoadingScreen() {
     }
 }
 
-
-
-
 data class IrButton(
     val name: String?,
     val frequency: Int,
@@ -140,6 +152,115 @@ data class UserIrRemote(
     val fileName: String,
     val commands: List<IrButton>
 )
+
+data class IrFavoriteRemote(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val route: String
+)
+
+object IrFavoriteStore {
+    private const val PREFS_NAME = "DolphyPrefs"
+    private const val KEY_FAVORITES_JSON = "ir_favorite_remotes_json"
+    private val favoriteList = mutableStateListOf<IrFavoriteRemote>()
+    private var loaded = false
+
+    fun favorites(): List<IrFavoriteRemote> = favoriteList
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val array = runCatching {
+            JSONArray(prefs.getString(KEY_FAVORITES_JSON, "[]") ?: "[]")
+        }.getOrElse { JSONArray() }
+        val restored = buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val favorite = IrFavoriteRemote(
+                    key = item.optString("key"),
+                    title = item.optString("title"),
+                    subtitle = item.optString("subtitle"),
+                    route = item.optString("route")
+                )
+                if (favorite.key.isNotBlank() && favorite.title.isNotBlank() && favorite.route.isNotBlank()) {
+                    add(favorite)
+                }
+            }
+        }
+        favoriteList.clear()
+        favoriteList.addAll(restored)
+        loaded = true
+    }
+
+    fun contains(context: Context, key: String): Boolean {
+        ensureLoaded(context)
+        return favoriteList.any { it.key == key }
+    }
+
+    fun toggle(context: Context, favorite: IrFavoriteRemote) {
+        ensureLoaded(context)
+        val index = favoriteList.indexOfFirst { it.key == favorite.key }
+        if (index >= 0) favoriteList.removeAt(index) else favoriteList.add(0, favorite)
+        persist(context)
+    }
+
+    fun remove(context: Context, keys: Set<String>) {
+        ensureLoaded(context)
+        if (favoriteList.removeAll { it.key in keys }) persist(context)
+    }
+
+    fun updateTitle(context: Context, key: String, title: String) {
+        ensureLoaded(context)
+        val index = favoriteList.indexOfFirst { it.key == key }
+        if (index < 0) return
+        favoriteList[index] = favoriteList[index].copy(title = title)
+        persist(context)
+    }
+
+    private fun persist(context: Context) {
+        val array = JSONArray()
+        favoriteList.forEach { favorite ->
+            array.put(JSONObject().apply {
+                put("key", favorite.key)
+                put("title", favorite.title)
+                put("subtitle", favorite.subtitle)
+                put("route", favorite.route)
+            })
+        }
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_FAVORITES_JSON, array.toString())
+            .apply()
+    }
+}
+
+@Composable
+private fun FavoriteRemoteButton(favorite: IrFavoriteRemote) {
+    val context = LocalContext.current
+    var selected by remember(favorite.key) { mutableStateOf(false) }
+
+    LaunchedEffect(favorite.key) {
+        selected = IrFavoriteStore.contains(context, favorite.key)
+    }
+
+    DolphyIconButton(
+        onClick = {
+            IrFavoriteStore.toggle(context, favorite)
+            selected = IrFavoriteStore.contains(context, favorite.key)
+        },
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+    ) {
+        Icon(
+            imageVector = if (selected) Icons.Default.Star else Icons.Default.StarBorder,
+            contentDescription = stringResource(if (selected) R.string.ir_remove_from_favorites else R.string.ir_add_to_favorites),
+            tint = MaterialTheme.colorScheme.primary
+        )
+    }
+}
 
 object UserIrRemoteStore {
     private const val PREFS_NAME = "DolphyPrefs"
@@ -246,6 +367,7 @@ object UserIrRemoteStore {
         ensureLoaded(context)
         if (ids.isEmpty()) return
         remoteList.removeAll { it.id in ids }
+        IrFavoriteStore.remove(context, ids.mapTo(mutableSetOf()) { "user:$it" })
         persist(context)
     }
 
@@ -254,583 +376,8 @@ object UserIrRemoteStore {
         val index = remoteList.indexOfFirst { it.id == id }
         if (index < 0) return
         remoteList[index] = remoteList[index].copy(fileName = newFileName)
+        IrFavoriteStore.updateTitle(context, "user:$id", newFileName)
         persist(context)
-    }
-}
-
-object IrRepository {
-    private var tvIndexCache: Map<String, Map<String, String>>? = null
-    private var flIndexCache: Map<String, Map<String, String>>? = null
-    private val buttonsCache = mutableMapOf<String, List<IrButton>>()
-    private val resolvedAssetCache = mutableMapOf<String, String>()
-
-
-    private fun listAssets(context: Context, path: String): List<String> {
-        return try {
-            context.assets.list(path)?.toList() ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun rc5ToPattern(address: Int, command: Int, toggle: Int = 0): IntArray {
-        val bits = mutableListOf(1, 1, toggle)
-
-        for (i in 4 downTo 0) bits.add((address shr i) and 1)
-        for (i in 5 downTo 0) bits.add((command shr i) and 1)
-        val T = 889
-        val pattern = mutableListOf<Int>()
-        var state = true
-        for (bit in bits) {
-            val first = bit == 1
-            val second = !first
-            for (half in listOf(first, second)) {
-                if (pattern.isNotEmpty() && half == state) {
-                    pattern[pattern.lastIndex] = pattern.last() + T
-                } else {
-                    pattern.add(T)
-                    state = half
-                }
-            }
-        }
-        return pattern.toIntArray()
-    }
-
-    private fun necToPattern(addrBytes: List<Int>, cmdBytes: List<Int>): IntArray {
-        val bits = mutableListOf<Int>()
-        for (b in addrBytes) for (i in 0..7) bits.add((b shr i) and 1)
-        for (b in cmdBytes) for (i in 0..7) bits.add((b shr i) and 1)
-        val T = 562
-        val pattern = mutableListOf<Int>()
-
-        pattern.add(9000); pattern.add(4500)
-        for (bit in bits) {
-            pattern.add(T)
-            pattern.add(if (bit == 0) T else 3 * T)
-        }
-        pattern.add(T)
-        return pattern.toIntArray()
-    }
-
-    private fun previewTimings(pattern: IntArray, maxValues: Int = 24): String {
-        val preview = pattern.take(maxValues).joinToString(" ")
-        return if (pattern.size > maxValues) "$preview ..." else preview
-    }
-
-    private fun reverseByte(value: Int): Int {
-        var v = value and 0xFF
-        var out = 0
-        for (i in 0 until 8) {
-            if ((v and (1 shl i)) != 0) out = out or (1 shl (7 - i))
-        }
-        return out and 0xFF
-    }
-
-    private fun parseHexBytes(raw: String?): List<Int> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return raw.trim()
-            .split(Regex("\\s+"))
-            .mapNotNull { it.trim().toIntOrNull(16) }
-    }
-
-    private fun bytesToIntLE(bytes: List<Int>): Int {
-        var value = 0
-        for (i in bytes.indices) {
-            value = value or ((bytes[i] and 0xFF) shl (8 * i))
-        }
-        return value
-    }
-
-    private fun intToBytesLE(value: Int, count: Int): ByteArray {
-        val out = ByteArray(count)
-        for (i in 0 until count) {
-            out[i] = ((value ushr (8 * i)) and 0xFF).toByte()
-        }
-        return out
-    }
-
-    private fun buildPdwmPattern(
-        preambleMark: Int,
-        preambleSpace: Int,
-        bit1Mark: Int,
-        bit1Space: Int,
-        bit0Mark: Int,
-        bit0Space: Int,
-        data: ByteArray,
-        bits: Int
-    ): IntArray {
-        val out = ArrayList<Int>(2 + bits * 2 + 1)
-        if (preambleMark > 0) out.add(preambleMark)
-        if (preambleSpace > 0) out.add(preambleSpace)
-        val pwm = bit1Space == bit0Space
-        for (i in 0 until bits) {
-            val b = (data[i / 8].toInt() ushr (i % 8)) and 0x1
-            if (b == 1) {
-                out.add(bit1Mark)
-                if (!pwm || i != bits - 1) out.add(bit1Space)
-            } else {
-                out.add(bit0Mark)
-                if (!pwm || i != bits - 1) out.add(bit0Space)
-            }
-        }
-        if (!pwm) {
-
-            out.add(bit1Mark)
-        }
-        return out.toIntArray()
-    }
-
-    private fun buildManchesterPattern(
-        preambleMark: Int,
-        preambleSpace: Int,
-        halfBit: Int,
-        data: ByteArray,
-        bits: Int,
-        toggleBitDoubleIndex: Int = -1
-    ): IntArray {
-        val out = ArrayList<Int>(2 + bits * 2)
-        var currentLevelMark = true
-        fun emit(markLevel: Boolean, duration: Int) {
-            if (duration <= 0) return
-            if (out.isEmpty()) {
-
-                if (!markLevel) {
-                    out.add(1)
-                    currentLevelMark = true
-                }
-            }
-            if (out.isEmpty()) {
-
-                out.add(duration)
-                currentLevelMark = markLevel
-                return
-            }
-            if (currentLevelMark == markLevel) {
-                out[out.lastIndex] = out.last() + duration
-            } else {
-                out.add(duration)
-                currentLevelMark = markLevel
-            }
-        }
-
-        if (preambleMark > 0) emit(true, preambleMark)
-        if (preambleSpace > 0) emit(false, preambleSpace)
-
-        for (i in 0 until bits) {
-            val b = (data[i / 8].toInt() ushr (i % 8)) and 0x1
-
-            val firstIsMark = b == 1
-            val firstDur = halfBit * if (i == toggleBitDoubleIndex) 2 else 1
-            val secondDur = halfBit
-            emit(firstIsMark, firstDur)
-            emit(!firstIsMark, secondDur)
-        }
-        return out.toIntArray()
-    }
-
-    private fun protocolFrequency(proto: String, defaultFreq: Int): Int {
-        return when (proto.uppercase()) {
-            "SIRC", "SIRC15", "SIRC20", "PIONEER" -> 40000
-            "RC5", "RC5X", "RC6" -> 36000
-            else -> defaultFreq
-        }
-    }
-
-    private fun parseIrText(text: String): List<IrButton> {
-        val out = mutableListOf<IrButton>()
-        var currentBlock = mutableListOf<String>()
-
-        fun parseBlock(lines: List<String>) {
-            if (lines.isEmpty()) return
-            var name: String? = null
-            var freq = 38000
-            var freqSet = false
-            var pattern: IntArray? = null
-            var proto: String? = null
-            var rawData: String? = null
-            var addressRaw: String? = null
-            var commandRaw: String? = null
-            var addressBytes = mutableListOf<Int>()
-            var commandBytes = mutableListOf<Int>()
-            for (line in lines) {
-                val trimmed = line.trim()
-                when {
-                    trimmed.startsWith("name:") -> name = trimmed.substringAfter(':').trim()
-                    trimmed.startsWith("frequency:") -> {
-                        freq = trimmed.substringAfter(':').trim().toFloatOrNull()?.toInt() ?: freq
-                        freqSet = true
-                    }
-                    trimmed.startsWith("data:") -> {
-                        rawData = trimmed.substringAfter(':').trim()
-                        pattern = rawData.split(Regex("\\s+"))
-                            .mapNotNull { it.toIntOrNull() }.toIntArray()
-                        if (pattern?.isEmpty() == true) pattern = null
-                    }
-                    trimmed.startsWith("type:") -> {
-
-                    }
-                    trimmed.startsWith("protocol:") -> proto = trimmed.substringAfter(':').trim()
-                    trimmed.startsWith("address:") -> {
-                        addressRaw = trimmed.substringAfter(':').trim()
-                        addressBytes = parseHexBytes(addressRaw).toMutableList()
-                    }
-                    trimmed.startsWith("command:") -> {
-                        commandRaw = trimmed.substringAfter(':').trim()
-                        commandBytes = parseHexBytes(commandRaw).toMutableList()
-                    }
-                }
-            }
-            if (name == null) return
-            if (pattern != null && pattern.isNotEmpty()) {
-                Log.d("IrRepository", "Parsed: $name (freq=$freq Hz, pattern_len=${pattern.size})")
-                out.add(
-                    IrButton(
-                        name = name,
-                        frequency = freq,
-                        pattern = pattern,
-                        protocol = proto ?: "RAW",
-                        irCode = rawData,
-                        timings = previewTimings(pattern)
-                    )
-                )
-            } else if (proto != null && addressBytes.isNotEmpty() && commandBytes.isNotEmpty()) {
-                val protoKey = proto.uppercase()
-                val addressInt = bytesToIntLE(addressBytes)
-                val commandInt = bytesToIntLE(commandBytes)
-                val pat = when (protoKey) {
-                    "NEC" -> {
-                        val address = addressInt and 0xFF
-                        val command = commandInt and 0xFF
-                        val data = address or ((address.inv() and 0xFF) shl 8) or
-                            ((command and 0xFF) shl 16) or ((command.inv() and 0xFF) shl 24)
-                        buildPdwmPattern(9000, 4500, 560, 1690, 560, 560, intToBytesLE(data, 4), 32)
-                    }
-                    "NECEXT" -> {
-                        val address = addressInt and 0xFFFF
-                        val command = commandInt and 0xFFFF
-                        val data = address or ((command and 0xFFFF) shl 16)
-                        buildPdwmPattern(9000, 4500, 560, 1690, 560, 560, intToBytesLE(data, 4), 32)
-                    }
-                    "NEC42" -> {
-                        val address = addressInt and 0x1FFF
-                        val command = commandInt and 0xFF
-                        val data1 = (address and 0x1FFF) or
-                            ((address.inv() and 0x1FFF) shl 13) or
-                            ((command and 0x3F) shl 26)
-                        val data2 = ((command and 0xC0) ushr 6) or
-                            ((command.inv() and 0xFF) shl 2)
-                        val bytes = ByteArray(8)
-                        val b1 = intToBytesLE(data1, 4)
-                        val b2 = intToBytesLE(data2, 4)
-                        System.arraycopy(b1, 0, bytes, 0, 4)
-                        System.arraycopy(b2, 0, bytes, 4, 4)
-                        buildPdwmPattern(9000, 4500, 560, 1690, 560, 560, bytes, 42)
-                    }
-                    "SAMSUNG32" -> {
-                        val address = addressInt and 0xFF
-                        val command = commandInt and 0xFF
-                        val data = address or (address shl 8) or
-                            ((command and 0xFF) shl 16) or ((command.inv() and 0xFF) shl 24)
-                        buildPdwmPattern(4500, 4500, 550, 1650, 550, 550, intToBytesLE(data, 4), 32)
-                    }
-                    "KASEIKYO" -> {
-                        val address = addressInt and 0x3FFFFFF
-                        val command = commandInt and 0x3FF
-                        val data = ByteArray(6)
-                        val id = (address ushr 24) and 0x3
-                        val vendorId = (address ushr 8) and 0xFFFF
-                        val genre1 = (address ushr 4) and 0xF
-                        val genre2 = address and 0xF
-                        data[0] = (vendorId and 0xFF).toByte()
-                        data[1] = ((vendorId ushr 8) and 0xFF).toByte()
-                        var vendorParity = (data[0].toInt() and 0xFF) xor (data[1].toInt() and 0xFF)
-                        vendorParity = (vendorParity and 0xF) xor (vendorParity ushr 4)
-                        data[2] = ((vendorParity and 0xF) or (genre1 shl 4)).toByte()
-                        data[3] = ((genre2 and 0xF) or ((command and 0xF) shl 4)).toByte()
-                        data[4] = ((id shl 6) or ((command ushr 4) and 0x3F)).toByte()
-                        data[5] = (data[2].toInt() xor data[3].toInt() xor data[4].toInt()).toByte()
-                        buildPdwmPattern(3456, 1728, 432, 1296, 432, 432, data, 48)
-                    }
-                    "RCA" -> {
-                        val address = addressInt and 0xF
-                        val command = commandInt and 0xFF
-                        val data = address or ((command and 0xFF) shl 4) or
-                            ((address.inv() and 0xF) shl 12) or ((command.inv() and 0xFF) shl 16)
-                        buildPdwmPattern(4000, 4000, 500, 2000, 500, 1000, intToBytesLE(data, 4), 24)
-                    }
-                    "PIONEER" -> {
-                        val address = addressInt and 0xFF
-                        val command = commandInt and 0xFF
-                        val data = ByteArray(5)
-                        data[0] = address.toByte()
-                        data[1] = (address.inv() and 0xFF).toByte()
-                        data[2] = command.toByte()
-                        data[3] = (command.inv() and 0xFF).toByte()
-                        data[4] = 0
-                        buildPdwmPattern(8500, 4225, 500, 1500, 500, 500, data, 33)
-                    }
-                    "SIRC" -> {
-                        val address = addressInt and 0x1F
-                        val command = commandInt and 0x7F
-                        val data = command or (address shl 7)
-                        buildPdwmPattern(2400, 600, 1200, 600, 600, 600, intToBytesLE(data, 3), 12)
-                    }
-                    "SIRC15" -> {
-                        val address = addressInt and 0xFF
-                        val command = commandInt and 0x7F
-                        val data = command or (address shl 7)
-                        buildPdwmPattern(2400, 600, 1200, 600, 600, 600, intToBytesLE(data, 3), 15)
-                    }
-                    "SIRC20" -> {
-                        val address = addressInt and 0x1FFF
-                        val command = commandInt and 0x7F
-                        val data = command or (address shl 7)
-                        buildPdwmPattern(2400, 600, 1200, 600, 600, 600, intToBytesLE(data, 4), 20)
-                    }
-                    "RC5", "RC5X" -> {
-                        val address = addressInt and 0x1F
-                        val command = commandInt and 0x3F
-                        var data = 0x01
-                        if (protoKey == "RC5") data = data or 0x02
-                        data = data or ((reverseByte(address) ushr 3) shl 3)
-                        data = data or ((reverseByte(command) ushr 2) shl 8)
-                        val b0 = (data.inv() and 0xFF).toByte()
-                        val b1 = ((data ushr 8).inv() and 0xFF).toByte()
-                        buildManchesterPattern(0, 0, 888, byteArrayOf(b0, b1), 14)
-                    }
-                    "RC6" -> {
-                        val address = addressInt and 0xFF
-                        val command = commandInt and 0xFF
-                        var data = 0x01
-                        data = data or (reverseByte(address) shl 5)
-                        data = data or (reverseByte(command) shl 13)
-                        buildManchesterPattern(2666, 889, 444, intToBytesLE(data, 4), 21, toggleBitDoubleIndex = 4)
-                    }
-                    else -> {
-                        Log.w("IrRepository", "Unsupported protocol: $proto for $name")
-                        null
-                    }
-                }
-                if (pat != null) {
-                    Log.d("IrRepository", "Parsed: $name (proto=$proto, freq=$freq Hz, pattern_len=${pat.size})")
-                    out.add(
-                        IrButton(
-                            name = name,
-                            frequency = if (freqSet) freq else protocolFrequency(proto, freq),
-                            pattern = pat,
-                            protocol = proto,
-                            irCode = "address: ${addressRaw ?: ""}; command: ${commandRaw ?: ""}",
-                            timings = previewTimings(pat)
-                        )
-                    )
-                } else {
-                    Log.w("IrRepository", "Failed to generate pattern for $name ($proto)")
-                }
-            } else {
-                Log.w("IrRepository", "Skipped $name: no pattern (raw=$pattern, proto=$proto, addr=${addressBytes.size}, cmd=${commandBytes.size})")
-            }
-        }
-
-        for (line in text.lineSequence()) {
-            val trimmedStart = line.trimStart()
-            if (trimmedStart.startsWith("name:")) {
-                parseBlock(currentBlock)
-                currentBlock = mutableListOf(line)
-            } else if (currentBlock.isNotEmpty()) {
-                currentBlock.add(line)
-            }
-        }
-        parseBlock(currentBlock)
-        return out
-    }
-
-    private fun resolveAssetPath(context: Context, requestedPath: String): String? {
-        resolvedAssetCache[requestedPath]?.let { return it }
-        val normalized = requestedPath.replace('\\', '/').removePrefix("/")
-        val candidates = LinkedHashSet<String>()
-        candidates.add(normalized)
-        if (normalized.startsWith("assets/")) {
-            candidates.add(normalized.removePrefix("assets/"))
-        }
-
-        val fileName = normalized.substringAfterLast('/')
-        val universalBase =
-            "flipperzero-firmware-dev/applications/main/infrared/resources/infrared/assets"
-        if (fileName.isNotBlank()) {
-            candidates.add("$universalBase/$fileName")
-        }
-
-        for (candidate in candidates) {
-            try {
-                context.assets.open(candidate).close()
-                resolvedAssetCache[requestedPath] = candidate
-                return candidate
-            } catch (_: Exception) {
-
-            }
-        }
-
-
-        if (fileName.isNotBlank()) {
-            val found = findAssetByName(context, fileName, "")
-            if (found != null) {
-                resolvedAssetCache[requestedPath] = found
-                return found
-            }
-        }
-        return null
-    }
-
-    private fun findAssetByName(context: Context, fileName: String, dir: String): String? {
-        val entries = try {
-            context.assets.list(dir)?.toList() ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
-        }
-        for (entry in entries) {
-            val path = if (dir.isBlank()) entry else "$dir/$entry"
-            if (entry.equals(fileName, ignoreCase = true)) {
-                try {
-                    context.assets.open(path).close()
-                    return path
-                } catch (_: Exception) {
-
-                }
-            }
-            val children = try { context.assets.list(path) } catch (_: Exception) { null }
-            if (!children.isNullOrEmpty()) {
-                val found = findAssetByName(context, fileName, path)
-                if (found != null) return found
-            }
-        }
-        return null
-    }
-
-    fun parseIrAsset(context: Context, assetPath: String): List<IrButton> {
-        val resolvedPath = resolveAssetPath(context, assetPath)
-        if (resolvedPath == null) {
-            Log.e("IrRepository", "Failed to resolve asset path: $assetPath")
-            return emptyList()
-        }
-        val text = try {
-            context.assets.open(resolvedPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (e: Exception) {
-            Log.e("IrRepository", "Failed to read asset $resolvedPath (requested $assetPath): ${e.message}")
-            return emptyList()
-        }
-        val parsed = parseIrText(text)
-        Log.i("IrRepository", "Parsed ${parsed.size} buttons from $resolvedPath (requested $assetPath)")
-        return parsed
-    }
-
-    fun parseIrUri(context: Context, uri: Uri): List<IrButton> {
-        val text = try {
-            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-        } catch (e: Exception) {
-            Log.e("IrRepository", "Failed to read user IR file $uri: ${e.message}")
-            null
-        } ?: return emptyList()
-        return parseIrText(text)
-    }
-
-    fun parseIrFile(file: File): List<IrButton> {
-        val text = try {
-            if (!file.exists() || !file.isFile) return emptyList()
-            file.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (e: Exception) {
-            Log.e("IrRepository", "Failed to read IR file ${file.absolutePath}: ${e.message}")
-            return emptyList()
-        }
-        return parseIrText(text)
-    }
-
-    fun getTvIndex(context: Context): Map<String, Map<String, String>> {
-        tvIndexCache?.let { return it }
-
-        val base = "tv_best_remotes"
-        val brands = listAssets(context, base)
-        val result = mutableMapOf<String, MutableMap<String, String>>()
-        for (brand in brands) {
-            val models = listAssets(context, "$base/$brand")
-            val modelMap = mutableMapOf<String, String>()
-            for (model in models.filter { it.endsWith(".ir") }) {
-                modelMap[model.removeSuffix(".ir")] = "$base/$brand/$model"
-            }
-            if (modelMap.isNotEmpty()) result[brand] = modelMap
-        }
-        tvIndexCache = result
-        return result
-    }
-
-    fun getFlipperIndex(context: Context): Map<String, Map<String, String>> {
-        flIndexCache?.let { return it }
-
-        val cacheFile = java.io.File(context.filesDir, "ir_flipper_index_v1.txt")
-        if (cacheFile.isFile && cacheFile.length() > 64) {
-            try {
-                val result = mutableMapOf<String, MutableMap<String, String>>()
-                cacheFile.bufferedReader().useLines { lines ->
-                    lines.forEach { line ->
-                        val parts = line.split('\t')
-                        if (parts.size >= 3) {
-                            val catBrand = parts[0]
-                            val model = parts[1]
-                            val path = parts[2]
-                            result.getOrPut(catBrand) { mutableMapOf() }[model] = path
-                        }
-                    }
-                }
-                if (result.isNotEmpty()) {
-                    flIndexCache = result
-                    return result
-                }
-            } catch (e: Exception) {
-                Log.w("IrRepository", "IR index cache read failed: ${e.message}")
-            }
-        }
-        val base = "Flipper-IRDB-main"
-        val cats = listAssets(context, base)
-        val result = mutableMapOf<String, MutableMap<String, String>>()
-        for (cat in cats) {
-            val brands = listAssets(context, "$base/$cat")
-            for (brand in brands) {
-                val models = listAssets(context, "$base/$cat/$brand")
-                val modelMap = mutableMapOf<String, String>()
-                for (model in models.filter { it.endsWith(".ir") }) {
-                    modelMap[model.removeSuffix(".ir")] = "$base/$cat/$brand/$model"
-                }
-                if (modelMap.isNotEmpty()) result["$cat/$brand"] = modelMap
-            }
-        }
-        flIndexCache = result
-        try {
-            cacheFile.bufferedWriter().use { w ->
-                for ((catBrand, models) in result) {
-                    for ((model, path) in models) {
-                        w.append(catBrand).append('\t').append(model).append('\t').append(path).append('\n')
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w("IrRepository", "IR index cache write failed: ${e.message}")
-        }
-        return result
-    }
-
-
-    fun warmIndexInBackground(context: Context) {
-        Thread({
-            try {
-                getFlipperIndex(context.applicationContext)
-                getTvIndex(context.applicationContext)
-            } catch (e: Exception) {
-                Log.w("IrRepository", "warmIndex: ${e.message}")
-            }
-        }, "ir-index-warm").start()
-    }
-
-    fun loadButtons(context: Context, assetPath: String): List<IrButton> {
-        return buttonsCache.getOrPut(assetPath) { parseIrAsset(context, assetPath) }
     }
 }
 
@@ -955,71 +502,12 @@ private fun FlipperCategoryRow(
     }
 }
 
-
-
-
-
-
-
 fun transmitIr(context: Context, button: IrButton) {
-    Log.d("IrTransmit", "=== START transmitIr for: ${button.name} ===")
-
-    val cm = context.getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
-    if (cm == null) {
-        Log.e("IrTransmit", "FATAL: ConsumerIrManager is NULL!")
-        return
-    }
-    Log.d("IrTransmit", "✓ ConsumerIrManager obtained")
-
-    val hasIr = cm.hasIrEmitter()
-    Log.d("IrTransmit", "hasIrEmitter() = $hasIr")
-    if (!hasIr) {
-        Log.e("IrTransmit", "Device does NOT have IR emitter capability")
-        return
-    }
-
-    val freq = button.frequency
-    val pat = button.pattern
-
-    Log.d("IrTransmit", "Frequency: $freq Hz")
-    Log.d("IrTransmit", "Pattern length: ${pat.size} values")
-
-    if (pat.isEmpty()) {
-        Log.e("IrTransmit", "Pattern is EMPTY!")
-        return
-    }
-
-
-    val first10 = pat.take(10).joinToString(", ")
-    Log.d("IrTransmit", "First 10 values: $first10")
-
-    val invalidCount = pat.count { it <= 0 }
-    if (invalidCount > 0) {
-        Log.e("IrTransmit", "Pattern has $invalidCount invalid (<=0) values!")
-        val invalidIndices = pat.mapIndexed { i, v -> if (v <= 0) i else null }.filterNotNull()
-        Log.d("IrTransmit", "Invalid indices: $invalidIndices")
-        return
-    }
-    Log.d("IrTransmit", "✓ All pattern values are positive")
-
-    try {
-        Log.d("IrTransmit", "Calling ConsumerIrManager.transmit($freq, IntArray[${pat.size}])...")
-        cm.transmit(freq, pat)
-        trackIrSend(context)
-        Log.i("IrTransmit", "✓✓✓ IR transmission successful! ✓✓✓")
-    } catch (e: Exception) {
-        Log.e("IrTransmit", "transmit() threw exception: ${e.javaClass.simpleName}: ${e.message}")
-        e.printStackTrace()
-    }
-    Log.d("IrTransmit", "=== END transmitIr ===")
+    IrBackend.transmit(context, button)
 }
 
-
-
-
 fun hasIrEmitter(context: Context): Boolean {
-    val cm = context.getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
-    return cm?.hasIrEmitter() == true
+    return IrBackend.isAvailable(context)
 }
 
 private val irListsBottomPadding = 220.dp
@@ -1055,31 +543,33 @@ fun IRTvHome(navController: NavController) {
         }
     }
     val accent = MaterialTheme.colorScheme.primary
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        SectionTopBar(title = stringResource(R.string.ir_tv_remotes), onBack = { navController.popBackStack() }, transparent = true)
+    BlurHeaderBox(
+        title = stringResource(R.string.ir_tv_remotes),
+        onBack = { navController.popBackStack() }
+    ) { headerPadding ->
         LazyColumn(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            contentPadding = PaddingValues(bottom = bottomScrollPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = headerPadding + 8.dp, bottom = bottomScrollPadding),
+            verticalArrangement = Arrangement.spacedBy(M3SegmentedListItemSpacing)
         ) {
             item {
                 TextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
                     placeholder = { Text(stringResource(R.string.ir_search_brand)) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = stringResource(R.string.cd_search)) },
                     singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
                     colors = androidx.compose.material3.TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                        disabledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                        errorContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent
                     )
@@ -1094,20 +584,13 @@ fun IRTvHome(navController: NavController) {
                     )
                 }
             } else {
-                items(filteredBrands) { brand ->
-                    MaterialCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                    .clickable { navController.navigate("other/tv_brand/${Uri.encode(brand)}") },
-                        accentColor = accent,
-                        cornerRadius = 12.dp
-                    ) {
-                        Text(
-                            text = brand,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                m3SegmentedItems(filteredBrands) { index, count, brand ->
+                    M3SegmentedListItem(
+                        index = index,
+                        count = count,
+                        headline = brand,
+                        onClick = { navController.navigate("other/tv_brand/${Uri.encode(brand)}") },
+                    )
                 }
             }
         }
@@ -1155,129 +638,121 @@ fun IRFlipperHome(navController: NavController) {
         return
     }
     val accent = MaterialTheme.colorScheme.primary
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        SectionTopBar(title = stringResource(R.string.ir_flipper_remotes), onBack = { navController.popBackStack() }, transparent = true)
+    val favTitle = stringResource(R.string.ir_favorites)
+    val userRemotesTitle = stringResource(R.string.ir_user_remotes_title)
+    val resultsLabel = stringResource(R.string.ir_label_results)
+    val notFound = stringResource(R.string.ir_not_found)
+    val flipperTitle = stringResource(R.string.ir_flipper_remotes)
+    val smartSearch = stringResource(R.string.ir_smart_search)
+    val searchCd = stringResource(R.string.cd_search)
+
+    val quickLinks = listOf(
+        Triple(Icons.Default.Star, favTitle, "other/ir_favorites"),
+        Triple(Icons.Default.FolderOpen, userRemotesTitle, "other/user_ir_remotes"),
+    )
+    val catRows = buildList {
+        add(Triple(Icons.Default.Tv, "TVs", "other/ir_tv_home"))
+        categories!!.forEach { catId ->
+            add(
+                Triple(
+                    categoryIcon(catId),
+                    localizeFlipperCategory(res, catId),
+                    if (catId.equals("ик глушилка", ignoreCase = true)) {
+                        "other/ir_jammer"
+                    } else {
+                        "other/flipper_cat/${Uri.encode(catId)}"
+                    },
+                ),
+            )
+        }
+    }
+
+    BlurHeaderBox(
+        title = flipperTitle,
+        onBack = { navController.popBackStack() }
+    ) { headerPadding ->
         LazyColumn(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            contentPadding = PaddingValues(bottom = bottomScrollPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = headerPadding + 8.dp, bottom = bottomScrollPadding),
+            verticalArrangement = Arrangement.spacedBy(M3SegmentedListItemSpacing)
         ) {
             item {
                 TextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text(stringResource(R.string.ir_smart_search)) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = stringResource(R.string.cd_search)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    placeholder = { Text(smartSearch) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = searchCd) },
                     singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
                     colors = androidx.compose.material3.TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                        disabledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                        errorContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent
                     )
                 )
             }
-            item {
-                MaterialCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                    .clickable { navController.navigate("other/user_ir_remotes") },
-                    accentColor = accent,
-                    cornerRadius = 12.dp
-                ) {
-                    Text(
-                        text = stringResource(R.string.ir_user_remotes_title),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+            m3SegmentedItems(quickLinks) { index, count, link ->
+                M3SegmentedListItem(
+                    index = index,
+                    count = count,
+                    headline = link.second,
+                    leadingIcon = link.first,
+                    leadingIconTint = accent,
+                    onClick = { navController.navigate(link.third) },
+                )
             }
+
             if (searchQuery.isNotBlank()) {
                 if (searchResults.isNotEmpty()) {
-                    item { SectionLabel(stringResource(R.string.ir_label_results)) }
-                    items(searchResults) { item ->
-                        MaterialCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    navController.navigate(
-                                        "flipper_remote/${Uri.encode(item.category)}/${Uri.encode(item.brand)}/${Uri.encode(item.model)}"
-                                    )
-                                },
-                            accentColor = accent,
-                            cornerRadius = 12.dp
-                        ) {
-                            Column {
-                                Text(
-                                    text = item.model,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
+                    item {
+                        Spacer(Modifier.height(12.dp))
+                        SectionLabel(resultsLabel)
+                    }
+                    m3SegmentedItems(searchResults) { index, count, item ->
+                        M3SegmentedListItem(
+                            index = index,
+                            count = count,
+                            headline = item.model,
+                            supporting = "${localizeFlipperCategory(res, item.category)} • ${item.brand}",
+                            onClick = {
+                                navController.navigate(
+                                    "flipper_remote/${Uri.encode(item.category)}/${Uri.encode(item.brand)}/${Uri.encode(item.model)}"
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "${localizeFlipperCategory(res, item.category)} • ${item.brand}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextGray
-                                )
-                            }
-                        }
+                            },
+                        )
                     }
                 } else {
                     item {
                         Text(
-                            text = stringResource(R.string.ir_not_found),
+                            text = notFound,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(top = 8.dp),
                         )
                     }
                 }
             } else {
-
                 item {
-                    MaterialCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { navController.navigate("other/ir_tv_home") },
-                        accentColor = accent,
-                        cornerRadius = 12.dp
-                    ) {
-                        FlipperCategoryRow(
-                            icon = Icons.Default.Tv,
-                            title = "Телевизоры",
-                            accent = accent
-                        )
-                    }
+                    Spacer(Modifier.height(12.dp))
+                    SectionLabel(flipperTitle)
                 }
-                items(categories!!) { catId ->
-                    val icon = categoryIcon(catId)
-                    val title = localizeFlipperCategory(res, catId)
-                    MaterialCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                if (catId.equals("ик глушилка", ignoreCase = true)) {
-                                    navController.navigate("other/ir_jammer")
-                                } else {
-                                    navController.navigate("other/flipper_cat/${Uri.encode(catId)}")
-                                }
-                            },
-                        accentColor = accent,
-                        cornerRadius = 12.dp
-                    ) {
-                        FlipperCategoryRow(
-                            icon = icon,
-                            title = title,
-                            accent = accent
-                        )
-                    }
+                m3SegmentedItems(catRows) { index, count, row ->
+                    M3SegmentedListItem(
+                        index = index,
+                        count = count,
+                        headline = row.second,
+                        leadingIcon = row.first,
+                        leadingIconTint = accent,
+                        onClick = { navController.navigate(row.third) },
+                    )
                 }
             }
         }
@@ -1498,6 +973,26 @@ private object UniversalRemotesRepository {
         "flipperzero-firmware-dev/applications/main/infrared/resources/infrared/assets"
 
     fun getCategories(context: Context): List<UniversalCategoryConfig> {
+        val flipperIndex = IrRepository.getFlipperIndex(context)
+        fun stackedFiles(category: String): List<String> = flipperIndex
+            .filterKeys { it.substringBefore('/').equals(category, ignoreCase = true) }
+            .values
+            .flatMap { it.values }
+            .distinct()
+
+        fun stackedCategory(
+            id: String,
+            sourceCategory: String,
+            title: String,
+            actionNames: List<String>
+        ) = UniversalCategoryConfig(
+            id = id,
+            title = title,
+            description = context.getString(R.string.universal_desc_stacked, title),
+            assetFiles = stackedFiles(sourceCategory),
+            actions = actionNames.distinct().map { UniversalSignalAction(it, it.replace('_', ' ')) }
+        )
+
         val tvActions = listOf(
             UniversalSignalAction(signalName = "Power", displayName = "Power"),
             UniversalSignalAction(signalName = "Ch_next", displayName = "CH+"),
@@ -1561,6 +1056,37 @@ private object UniversalRemotesRepository {
                 description = context.getString(R.string.universal_desc_projector_ir),
                 assetFiles = listOf("$BASE_PATH/projector.ir"),
                 actions = projectorActions
+            ),
+            stackedCategory(
+                id = "stacked_led_lighting",
+                sourceCategory = "LED_Lighting",
+                title = context.getString(R.string.ir_cat_led_lighting),
+                actionNames = listOf(
+                    "Power", "On", "Off", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+                    "Red", "Green", "Blue", "White", "Yellow", "Orange", "Pink", "Purple",
+                    "Brighter", "Dimmer", "Bright_up", "Bright_down", "Flash", "Strobe", "Fade", "Smooth", "Auto"
+                )
+            ),
+            stackedCategory(
+                id = "stacked_fans",
+                sourceCategory = "Fans",
+                title = context.getString(R.string.ir_cat_fans),
+                actionNames = listOf(
+                    "Power", "On", "Off", "1", "2", "3", "4", "5", "6", "Speed", "Speed_Up",
+                    "Speed_Down", "Mode", "Timer", "Swing", "Osc", "Oscillate", "Rotate", "Auto"
+                )
+            ),
+            stackedCategory(
+                id = "stacked_heaters",
+                sourceCategory = "Heaters",
+                title = context.getString(R.string.ir_cat_heaters),
+                actionNames = listOf("Power", "On", "Off", "TEMP+", "TEMP-", "Temp_up", "Temp_dn", "Mode", "Timer", "Oscillate", "Fan")
+            ),
+            stackedCategory(
+                id = "stacked_fireplaces",
+                sourceCategory = "Fireplaces",
+                title = context.getString(R.string.ir_cat_fireplaces),
+                actionNames = listOf("Power", "On", "Off", "Heat", "Flame", "Temp_up", "Temp_down", "Timer")
             )
         )
     }
@@ -1612,40 +1138,86 @@ fun UniversalRemotesHomeScreen(navController: NavController) {
     val context = LocalContext.current
     val categories = remember { UniversalRemotesRepository.getCategories(context) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        SectionTopBar(title = stringResource(R.string.ir_universal_remotes), onBack = { navController.popBackStack() }, transparent = true)
-
+    BlurHeaderBox(
+        title = stringResource(R.string.ir_universal_remotes),
+        onBack = { navController.popBackStack() }
+    ) { headerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            contentPadding = PaddingValues(bottom = irListsBottomPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = headerPadding + 8.dp, bottom = irListsBottomPadding),
+            verticalArrangement = Arrangement.spacedBy(M3SegmentedListItemSpacing)
         ) {
-            items(categories) { category ->
-                MaterialCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                    .clickable { navController.navigate("other/universal_remote/${category.id}") },
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    cornerRadius = 12.dp
-                ) {
-                    Column {
-                        Text(
-                            text = category.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = category.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextGray
-                        )
-                    }
+            m3SegmentedItems(categories) { index, count, category ->
+                M3SegmentedListItem(
+                    index = index,
+                    count = count,
+                    headline = category.title,
+                    supporting = category.description,
+                    onClick = { navController.navigate("other/universal_remote/${category.id}") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun IrFavoritesScreen(navController: NavController) {
+    val context = LocalContext.current
+    val favorites = IrFavoriteStore.favorites()
+    var storeReady by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        IrFavoriteStore.ensureLoaded(context)
+        storeReady = true
+    }
+
+    BlurHeaderBox(
+        title = stringResource(R.string.ir_favorites),
+        onBack = { navController.popBackStack() }
+    ) { headerPadding ->
+        if (!storeReady) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = headerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                DolphyCircularProgressIndicator()
+            }
+        } else if (favorites.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = headerPadding)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.ir_no_favorites),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = headerPadding + 8.dp, bottom = irListsBottomPadding),
+                verticalArrangement = Arrangement.spacedBy(M3SegmentedListItemSpacing)
+            ) {
+                m3SegmentedItems(favorites, key = { it.key }) { index, count, favorite ->
+                    M3SegmentedListItem(
+                        index = index,
+                        count = count,
+                        headline = favorite.title,
+                        supporting = favorite.subtitle.takeIf { it.isNotBlank() },
+                        leadingIcon = Icons.Default.Star,
+                        leadingIconTint = MaterialTheme.colorScheme.primary,
+                        onClick = { navController.navigate(favorite.route) },
+                    )
                 }
             }
         }
@@ -1686,7 +1258,31 @@ private fun UniversalActionButton(
     onClick: (UniversalSignalAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Button(
+    val liquidBackdrop = LocalLiquidGlassBackdrop.current
+    if (LocalLiquidGlassEnabled.current && liquidBackdrop != null && enabled) {
+        com.kyant.backdrop.catalog.components.LiquidButton(
+            onClick = { onClick(action) },
+            backdrop = liquidBackdrop,
+            modifier = modifier.heightIn(min = 58.dp).fillMaxWidth(),
+            tint = accent,
+            applyDefaultHeight = false,
+            contentPaddingHorizontal = 12.dp,
+        ) {
+            val icon = actionIcon(action)
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = Color.Black)
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                action.displayName,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = Color.Black,
+            )
+        }
+        return
+    }
+    AccentButton(
         onClick = { onClick(action) },
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(
@@ -1899,16 +1495,25 @@ fun UniversalRemoteCategoryScreen(navController: NavController, categoryIdEnc: S
     val remainingActions = category.actions.filter { it.signalName.lowercase() !in pairedSignals }
     val brightAccent = brightenAccent(MaterialTheme.colorScheme.primary)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        SectionTopBar(title = stringResource(R.string.ir_universal_remotes) + ": ${category.title}", onBack = { navController.popBackStack() }, transparent = true)
-
+    BlurHeaderBox(
+        title = stringResource(R.string.ir_universal_remotes) + ": ${category.title}",
+        onBack = { navController.popBackStack() },
+        actions = {
+            FavoriteRemoteButton(
+                IrFavoriteRemote(
+                    key = "universal:${category.id}",
+                    title = category.title,
+                    subtitle = stringResource(R.string.ir_universal_remotes),
+                    route = "other/universal_remote/${Uri.encode(category.id)}"
+                )
+            )
+        }
+    ) { headerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(top = headerPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (baseInfoMessage.isNotBlank()) {
@@ -2026,7 +1631,7 @@ fun UniversalRemoteCategoryScreen(navController: NavController, categoryIdEnc: S
                 }
             },
             confirmButton = {
-                TextButton(onClick = { stopSending() }) {
+                AccentButton(onClick = { stopSending() }) {
                     Text(stringResource(R.string.stop))
                 }
             }
@@ -2098,7 +1703,7 @@ fun UserIrRemotesScreen(navController: NavController) {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                AccentButton(onClick = {
                     val newName = renameText.trim()
                     if (newName.isNotEmpty()) {
                         val finalName = if (newName.endsWith(".ir", ignoreCase = true)) newName else "$newName.ir"
@@ -2108,64 +1713,59 @@ fun UserIrRemotesScreen(navController: NavController) {
                 }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { renameDialogVisible = false }) { Text(stringResource(R.string.cancel)) }
+                AccentButton(onClick = { renameDialogVisible = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-        ) {
-            SectionTopBar(
-                title = stringResource(R.string.ir_user_remotes),
-                onBack = { navController.popBackStack() },
-                transparent = true,
-                actions = {
-                    IconButton(onClick = {
-                        editMode = !editMode
-                        selectedIds = emptySet()
-                    }) {
+        BlurHeaderBox(
+            title = stringResource(R.string.ir_user_remotes),
+            onBack = { navController.popBackStack() },
+            actions = {
+                DolphyIconButton(onClick = {
+                    editMode = !editMode
+                    selectedIds = emptySet()
+                }) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = stringResource(R.string.ir_edit_mode),
+                        tint = Color.White
+                    )
+                }
+                if (editMode) {
+                    DolphyIconButton(
+                        onClick = { UserIrRemoteStore.removeByIds(context = context, ids = selectedIds); selectedIds = emptySet() },
+                        enabled = selectedIds.isNotEmpty()
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = stringResource(R.string.ir_edit_mode),
-                            tint = Color.White
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.cd_delete),
+                            tint = if (selectedIds.isNotEmpty()) Color.White else Color.Gray
                         )
                     }
-                    if (editMode) {
-                        IconButton(
-                            onClick = { UserIrRemoteStore.removeByIds(context = context, ids = selectedIds); selectedIds = emptySet() },
-                            enabled = selectedIds.isNotEmpty()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = stringResource(R.string.cd_delete),
-                                tint = if (selectedIds.isNotEmpty()) Color.White else Color.Gray
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                val id = selectedSingle ?: return@IconButton
-                                renameText = UserIrRemoteStore.getRemote(id)?.fileName ?: ""
-                                renameDialogVisible = true
-                            },
-                            enabled = selectedSingle != null
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Save,
-                                contentDescription = stringResource(R.string.ir_rename),
-                                tint = if (selectedSingle != null) Color.White else Color.Gray
-                            )
-                        }
+                    DolphyIconButton(
+                        onClick = {
+                            val id = selectedSingle ?: return@DolphyIconButton
+                            renameText = UserIrRemoteStore.getRemote(id)?.fileName ?: ""
+                            renameDialogVisible = true
+                        },
+                        enabled = selectedSingle != null
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Save,
+                            contentDescription = stringResource(R.string.ir_rename),
+                            tint = if (selectedSingle != null) Color.White else Color.Gray
+                        )
                     }
                 }
-            )
-
+            }
+        ) { headerPadding ->
             if (remotes.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .padding(top = headerPadding)
                         .padding(horizontal = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -2182,7 +1782,8 @@ fun UserIrRemotesScreen(navController: NavController) {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(top = headerPadding + 8.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(remotes, key = { it.id }) { remote ->
@@ -2219,14 +1820,35 @@ fun UserIrRemotesScreen(navController: NavController) {
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (!editMode) {
-                                    Button(
-                    onClick = { navController.navigate("other/user_ir_remote/${remote.id}") },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .height(40.dp)
-                                            .width(116.dp)
-                                    ) {
-                                        Text(stringResource(R.string.open), maxLines = 1, overflow = TextOverflow.Clip)
+                                    val liquidBd = LocalLiquidGlassBackdrop.current
+                                    if (LocalLiquidGlassEnabled.current && liquidBd != null) {
+                                        com.kyant.backdrop.catalog.components.LiquidButton(
+                                            onClick = { navController.navigate("other/user_ir_remote/${remote.id}") },
+                                            backdrop = liquidBd,
+                                            modifier = Modifier
+                                                .height(40.dp)
+                                                .width(116.dp),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            applyDefaultHeight = false,
+                                            contentPaddingHorizontal = 8.dp,
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.open),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Clip,
+                                                color = Color.Black,
+                                            )
+                                        }
+                                    } else {
+                                        AccentButton(
+                                            onClick = { navController.navigate("other/user_ir_remote/${remote.id}") },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .height(40.dp)
+                                                .width(116.dp)
+                                        ) {
+                                            Text(stringResource(R.string.open), maxLines = 1, overflow = TextOverflow.Clip)
+                                        }
                                     }
                                 }
                             }
@@ -2245,16 +1867,30 @@ fun UserIrRemotesScreen(navController: NavController) {
             }
         }
 
-        FloatingActionButton(
-            onClick = { importLauncher.launch(arrayOf("*/*")) },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 24.dp, bottom = 112.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        ) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = stringResource(R.string.ir_import))
+        val liquidBackdrop = LocalLiquidGlassBackdrop.current
+        if (LocalLiquidGlassEnabled.current && liquidBackdrop != null) {
+            com.kyant.backdrop.catalog.components.LiquidButton(
+                backdrop = liquidBackdrop,
+                onClick = { importLauncher.launch(arrayOf("*/*")) },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 24.dp, bottom = 112.dp)
+            ) {
+                Icon(imageVector = Icons.Default.Add, contentDescription = stringResource(R.string.ir_import))
+            }
+        } else {
+            FloatingActionButton(
+                onClick = { importLauncher.launch(arrayOf("*/*")) },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 24.dp, bottom = 112.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Icon(imageVector = Icons.Default.Add, contentDescription = stringResource(R.string.ir_import))
+            }
         }
     }
 }
@@ -2282,17 +1918,27 @@ fun UserIrRemoteScreen(navController: NavController, remoteIdArg: String) {
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        SectionTopBar(title = remote.fileName, onBack = { navController.popBackStack() }, transparent = true)
+    BlurHeaderBox(
+        title = remote.fileName,
+        onBack = { navController.popBackStack() },
+        actions = {
+            FavoriteRemoteButton(
+                IrFavoriteRemote(
+                    key = "user:${remote.id}",
+                    title = remote.fileName,
+                    subtitle = stringResource(R.string.ir_user_remotes),
+                    route = "other/user_ir_remote/${remote.id}"
+                )
+            )
+        }
+    ) { headerPadding ->
         IrRemoteControlLayout(
             buttons = remote.commands,
             metaLines = emptyList(),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
+            topContentPadding = headerPadding + 4.dp
         )
     }
 }
@@ -2319,12 +1965,11 @@ fun TVBrandScreen(navController: NavController, brandEnc: String) {
         SimpleMessageScreen(stringResource(R.string.ir_remotes_for_brand_not_found, brand))
         return
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        SectionTopBar(title = brand, onBack = { navController.popBackStack() }, transparent = true)
-        SimpleListScreen(items = models!!) { model ->
+    BlurHeaderBox(
+        title = brand,
+        onBack = { navController.popBackStack() }
+    ) { headerPadding ->
+        SimpleListScreen(items = models!!, topContentPadding = headerPadding) { model ->
                         navController.navigate("other/tv_remote/${Uri.encode(brand)}/${Uri.encode(model)}")
         }
     }
@@ -2381,15 +2026,27 @@ fun TVRemoteScreen(navController: NavController, brandEnc: String, remoteEnc: St
         return
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        SectionTopBar(title = displayName, onBack = { navController.popBackStack() }, transparent = true)
-
+    BlurHeaderBox(
+        title = displayName,
+        onBack = { navController.popBackStack() },
+        actions = {
+            FavoriteRemoteButton(
+                IrFavoriteRemote(
+                    key = "tv:$brand:$model",
+                    title = displayName,
+                    subtitle = brand,
+                    route = "other/tv_remote/${Uri.encode(brand)}/${Uri.encode(model)}"
+                )
+            )
+        }
+    ) { headerPadding ->
         IrRemoteControlLayout(
             buttons = buttons!!,
             metaLines = listOf(stringResource(R.string.ir_meta_brand, brand)),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
+            topContentPadding = headerPadding + 4.dp
         )
     }
 }
@@ -2421,12 +2078,11 @@ fun FlipperCategoryScreen(navController: NavController, catEnc: String) {
         SimpleMessageScreen(stringResource(R.string.ir_brands_not_found_category, localizeFlipperCategory(res, cat)))
         return
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        SectionTopBar(title = localizeFlipperCategory(res, cat), onBack = { navController.popBackStack() }, transparent = true)
-        SimpleListScreen(items = brands!!) { brand ->
+    BlurHeaderBox(
+        title = localizeFlipperCategory(res, cat),
+        onBack = { navController.popBackStack() }
+    ) { headerPadding ->
+        SimpleListScreen(items = brands!!, topContentPadding = headerPadding) { brand ->
                         navController.navigate("other/flipper_brand/${Uri.encode(cat)}/${Uri.encode(brand)}")
         }
     }
@@ -2456,12 +2112,11 @@ fun FlipperBrandScreen(navController: NavController, catEnc: String, brandEnc: S
         SimpleMessageScreen(stringResource(R.string.ir_remotes_for_brand_not_found, brand))
         return
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        SectionTopBar(title = brand, onBack = { navController.popBackStack() }, transparent = true)
-        SimpleListScreen(items = remotes!!) { model ->
+    BlurHeaderBox(
+        title = brand,
+        onBack = { navController.popBackStack() }
+    ) { headerPadding ->
+        SimpleListScreen(items = remotes!!, topContentPadding = headerPadding) { model ->
                         navController.navigate("other/flipper_remote/${Uri.encode(cat)}/${Uri.encode(brand)}/${Uri.encode(model)}")
         }
     }
@@ -2496,9 +2151,20 @@ fun FlipperRemoteScreen(navController: NavController, catEnc: String, brandEnc: 
         return
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        SectionTopBar(title = displayName, onBack = { navController.popBackStack() }, transparent = true)
-
+    BlurHeaderBox(
+        title = displayName,
+        onBack = { navController.popBackStack() },
+        actions = {
+            FavoriteRemoteButton(
+                IrFavoriteRemote(
+                    key = "flipper:$cat:$brand:$model",
+                    title = displayName,
+                    subtitle = "$brand · ${localizeFlipperCategory(context.resources, cat)}",
+                    route = "other/flipper_remote/${Uri.encode(cat)}/${Uri.encode(brand)}/${Uri.encode(model)}"
+                )
+            )
+        }
+    ) { headerPadding ->
         IrRemoteControlLayout(
             buttons = buttons!!,
             metaLines = listOf(
@@ -2507,7 +2173,8 @@ fun FlipperRemoteScreen(navController: NavController, catEnc: String, brandEnc: 
             ),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
+            topContentPadding = headerPadding + 4.dp
         )
     }
 }
@@ -2535,7 +2202,8 @@ private data class IrRemoteGroups(
 private fun IrRemoteControlLayout(
     buttons: List<IrButton>,
     metaLines: List<String>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    topContentPadding: Dp = 0.dp
 ) {
     val bottomScrollPadding = 160.dp
     val context = LocalContext.current
@@ -2553,7 +2221,7 @@ private fun IrRemoteControlLayout(
 
     LazyColumn(
         modifier = modifier.padding(bottom = 16.dp),
-        contentPadding = PaddingValues(bottom = bottomScrollPadding),
+        contentPadding = PaddingValues(top = topContentPadding, bottom = bottomScrollPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (metaLines.isNotEmpty()) {
@@ -2790,6 +2458,21 @@ private fun DpadSection(groups: IrRemoteGroups, onPress: (IrButton) -> Unit) {
 }
 
 @Composable
+private fun rememberRemotePress(pressedScale: Float = 0.90f): Pair<MutableInteractionSource, Float> {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "remotePressScale"
+    )
+    return interaction to scale
+}
+
+@Composable
 private fun RemoteAdaptiveButton(
     button: IrButton,
     onPress: (IrButton) -> Unit,
@@ -2813,12 +2496,34 @@ private fun RemoteDpadButton(
     modifier: Modifier = Modifier
 ) {
     val res = LocalContext.current.resources
-    Button(
+    val accent = MaterialTheme.colorScheme.primary
+    val liquidBackdrop = LocalLiquidGlassBackdrop.current
+    if (LocalLiquidGlassEnabled.current && liquidBackdrop != null) {
+        com.kyant.backdrop.catalog.components.LiquidButton(
+            onClick = { onPress(button) },
+            backdrop = liquidBackdrop,
+            modifier = modifier.size(54.dp),
+            tint = accent,
+            applyDefaultHeight = false,
+            contentPaddingHorizontal = 0.dp,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = prettyLabel(res, button),
+                modifier = Modifier.size(30.dp),
+                tint = Color.Black,
+            )
+        }
+        return
+    }
+    val (interaction, scale) = rememberRemotePress()
+    AccentButton(
         onClick = { onPress(button) },
-        modifier = modifier.size(54.dp),
+        modifier = modifier.size(54.dp).scale(scale),
         shape = CircleShape,
+        interactionSource = interaction,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.96f),
+            containerColor = accent,
             contentColor = MaterialTheme.colorScheme.onPrimary
         ),
         contentPadding = PaddingValues(0.dp)
@@ -2839,12 +2544,33 @@ private fun RemoteIconButton(
     modifier: Modifier = Modifier
 ) {
     val res = LocalContext.current.resources
-    Button(
+    val accent = MaterialTheme.colorScheme.primary
+    val liquidBackdrop = LocalLiquidGlassBackdrop.current
+    if (LocalLiquidGlassEnabled.current && liquidBackdrop != null) {
+        com.kyant.backdrop.catalog.components.LiquidButton(
+            onClick = { onPress(button) },
+            backdrop = liquidBackdrop,
+            modifier = modifier.size(54.dp),
+            tint = accent,
+            applyDefaultHeight = false,
+            contentPaddingHorizontal = 0.dp,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = prettyLabel(res, button),
+                tint = Color.Black,
+            )
+        }
+        return
+    }
+    val (interaction, scale) = rememberRemotePress()
+    AccentButton(
         onClick = { onPress(button) },
-        modifier = modifier,
+        modifier = modifier.scale(scale),
         shape = CircleShape,
+        interactionSource = interaction,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.96f),
+            containerColor = accent,
             contentColor = MaterialTheme.colorScheme.onPrimary
         )
     ) {
@@ -2862,12 +2588,54 @@ private fun RemoteTextButton(
     rounded: Boolean = false,
     icon: ImageVector? = null
 ) {
-    Button(
+    val accent = MaterialTheme.colorScheme.primary
+    val liquidBackdrop = LocalLiquidGlassBackdrop.current
+    if (LocalLiquidGlassEnabled.current && liquidBackdrop != null) {
+        com.kyant.backdrop.catalog.components.LiquidButton(
+            onClick = { onPress(button) },
+            backdrop = liquidBackdrop,
+            modifier = modifier.heightIn(min = if (small) 38.dp else 50.dp),
+            tint = accent.copy(alpha = if (small) 0.85f else 1f),
+            applyDefaultHeight = false,
+            contentPaddingHorizontal = if (small) 10.dp else 14.dp,
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    modifier = Modifier.size(if (small) 18.dp else 24.dp),
+                    tint = Color.Black,
+                )
+            } else {
+                Text(
+                    text = label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = if (small) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
+                    color = Color.Black,
+                )
+            }
+        }
+        return
+    }
+    val (interaction, scale) = rememberRemotePress(pressedScale = 0.93f)
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 26.dp else 16.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "remoteCorner"
+    )
+    val buttonShape: Shape = if (rounded) CircleShape else RoundedCornerShape(corner)
+    AccentButton(
         onClick = { onPress(button) },
-        modifier = modifier.heightIn(min = if (small) 38.dp else 50.dp),
-        shape = if (rounded) CircleShape else RoundedCornerShape(16.dp),
+        modifier = modifier.heightIn(min = if (small) 38.dp else 50.dp).scale(scale),
+        shape = buttonShape,
+        interactionSource = interaction,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (small) 0.78f else 0.93f),
+            containerColor = accent,
             contentColor = MaterialTheme.colorScheme.onPrimary
         )
     ) {
@@ -3067,34 +2835,31 @@ private fun vibrateRemoteButton(context: Context) {
 @Composable
 private fun SimpleListScreen(
     items: List<String>,
+    topContentPadding: Dp = 0.dp,
     bottomPadding: Dp = irListsBottomPadding,
     onItemClick: (String) -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    Column(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = topContentPadding + 8.dp, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(items) { value ->
-                MaterialCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onItemClick(value) },
-                    accentColor = accent,
-                    cornerRadius = 12.dp
-                ) {
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+        items(items) { value ->
+            MaterialCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onItemClick(value) },
+                accentColor = accent,
+                cornerRadius = 12.dp
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
@@ -3218,9 +2983,6 @@ object IrStormRepository {
         return allButtons
     }
 
-
-
-
     fun countTargetsForCategory(context: Context, categoryKey: String): Int {
         val flIndex = IrRepository.getFlipperIndex(context)
         if (categoryKey == IR_STORM_TV_ALL_KEY) {
@@ -3229,9 +2991,6 @@ object IrStormRepository {
         val root = categoryKey.substringBefore('/')
         return flIndex.filterKeys { it.substringBefore('/') == root }.values.sumOf { it.size }
     }
-
-
-
 
     fun forEachTarget(
         context: Context,
@@ -3278,6 +3037,55 @@ object IrStormRepository {
                     if (!onTarget("$modelName • ${btn.name ?: "signal"}", btn)) return
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+fun IrExpressivePowerButton(
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 220.dp,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val frozenPolygons = remember {
+        listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided)
+    }
+
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (active) {
+            ContainedLoadingIndicator(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = colorScheme.surfaceContainerHigh,
+                indicatorColor = colorScheme.primaryFixed,
+            )
+        } else {
+            ContainedLoadingIndicator(
+                progress = { 0f },
+                modifier = Modifier.fillMaxSize(),
+                containerColor = colorScheme.surfaceContainerHigh,
+                indicatorColor = colorScheme.primaryFixed,
+                polygons = frozenPolygons,
+            )
+        }
+
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(size * 0.44f),
+        ) {
+            Icon(
+                imageVector = Icons.Default.PowerSettingsNew,
+                contentDescription = null,
+                modifier = Modifier.size(size * 0.24f),
+                tint = colorScheme.onPrimaryFixed,
+            )
         }
     }
 }
@@ -3373,184 +3181,131 @@ fun IRStormScreen(navController: NavController? = null) {
         isLoading = false
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-
-        SectionTopBar(
-            title = stringResource(R.string.ir_storm),
-            onBack = if (navController != null) ({ navController.popBackStack() }) else null,
-            transparent = true
-        )
-
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(accentColor.copy(alpha = 0.12f))
-                .clickable {
-                    if (!isRunning && !isLoading) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        categoryMenuExpanded = !categoryMenuExpanded
+    Box(modifier = Modifier.fillMaxSize()) {
+        CenterAlignedTopAppBar(
+            modifier = Modifier.align(Alignment.TopCenter),
+            navigationIcon = {
+                if (navController != null) {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_back),
+                        )
                     }
                 }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = IrStormRepository.categoryLabel(context, selectedCategory),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = accentColor
-            )
-            Icon(
-                imageVector = if (categoryMenuExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = null,
-                tint = accentColor
-            )
-        }
-
-        if (categoryMenuExpanded) {
-            ExpressiveSegmentedCardList(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            ) {
-                LazyColumn(modifier = Modifier.heightIn(max = 220.dp)) {
-                    itemsIndexed(categoryOptions) { index, option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedCategory = option
-                                    categoryMenuExpanded = false
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+            },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box {
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                categoryMenuExpanded = true
+                            },
+                            enabled = !isRunning && !isLoading,
+                            modifier = Modifier.height(40.dp),
+                            shape = MaterialTheme.shapes.extraLarge,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryFixed,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryFixed,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
                         ) {
                             Text(
-                                text = IrStormRepository.categoryLabel(context, option),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (option == selectedCategory) FontWeight.Bold else FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
+                                text = if (selectedCategory == IR_STORM_TV_ALL_KEY) {
+                                    "TV"
+                                } else {
+                                    IrStormRepository.categoryLabel(context, selectedCategory)
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            if (option == selectedCategory) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = accentColor
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                            )
+                        }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = categoryMenuExpanded,
+                            onDismissRequest = { categoryMenuExpanded = false },
+                        ) {
+                            categoryOptions.forEach { option ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = IrStormRepository.categoryLabel(context, option),
+                                            fontWeight = if (option == selectedCategory) FontWeight.Bold else FontWeight.Normal,
+                                        )
+                                    },
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedCategory = option
+                                        categoryMenuExpanded = false
+                                    },
+                                    trailingIcon = {
+                                        if (option == selectedCategory) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    },
                                 )
                             }
                         }
-                        if (index < categoryOptions.size - 1) {
-                            Box(modifier = Modifier.padding(horizontal = 16.dp).height(0.5.dp).fillMaxWidth().background(MaterialTheme.colorScheme.outlineVariant))
-                        }
                     }
+                    Text(
+                        text = "Be Gone",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
                 }
-            }
-        }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+                scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
+        )
 
+        IrExpressivePowerButton(
+            active = isRunning || isLoading,
+            enabled = !isLoading || isRunning,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (isRunning) stopIrStorm() else startIrStorm()
+            },
+            modifier = Modifier.align(Alignment.Center),
+        )
 
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
+                .align(Alignment.Center)
+                .offset(y = 172.dp)
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Spacer(modifier = Modifier.height(32.dp))
-
-
-            Box(
-                modifier = Modifier.size(160.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isRunning || isLoading) {
-                    WavyCircularProgressIndicator(
-                        modifier = Modifier.size(160.dp),
-                        progress = if (totalCommands > 0) progress.toFloat() / totalCommands else null,
-                        color = accentColor
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (isRunning) stopIrStorm() else startIrStorm()
-                    },
-                    enabled = !isLoading,
-                    modifier = Modifier
-                        .size(100.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                isRunning -> Color.Red.copy(alpha = 0.2f)
-                                else -> Color.Gray.copy(alpha = 0.2f)
-                            }
-                        )
-                ) {
-                    Icon(
-                        imageVector = if (isRunning) Icons.Default.PowerSettingsNew else Icons.Default.PowerSettingsNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(56.dp),
-                        tint = if (isRunning) Color.Red else Color.White
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(48.dp))
-
-
-            DolphyLinearProgressIndicator(
-                progress = if (totalCommands > 0) progress.toFloat() / totalCommands else 0f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                color = accentColor,
-                trackColor = Color.Gray.copy(alpha = 0.3f)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-
             Text(
                 text = "$progress / $totalCommands",
                 style = MaterialTheme.typography.bodyLarge,
-                color = Color.White
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-
-            if (currentCommand != null) {
+            currentCommand?.let { command ->
                 Text(
-                    text = stringResource(R.string.ir_current_signal),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
-                )
-                Text(
-                    text = currentCommand!!.name,
+                    text = command.name,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White,
-                    modifier = Modifier.padding(top = 8.dp)
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-
-            Text(
-                text = statusMessage,
-                style = MaterialTheme.typography.bodyLarge,
-                color = accentColor
-            )
         }
     }
 }
@@ -3582,79 +3337,44 @@ fun IRJammerScreen(navController: NavController? = null) {
     var isSending by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf(context.getString(R.string.ir_storm_ready)) }
     var sentCommands by remember { mutableStateOf(0) }
-    var progressPercent by remember { mutableStateOf(0) }
     var jammerJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        SectionTopBar(title = stringResource(R.string.ir_jammer), onBack = if (navController != null) ({ navController.popBackStack() }) else null, transparent = true)
-        Text(
-            text = stringResource(R.string.ir_jammer_description),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-        )
-
-        if (buttons == null) {
-            LoadingScreen()
-            return@Column
-        }
-
-        if (buttons!!.isEmpty()) {
-            Spacer(modifier = Modifier.height(32.dp))
-            Text(
-                text = stringResource(R.string.ir_file_not_found, sourceLabel),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(16.dp)
-            )
-            return@Column
-        }
-
-        Column(
+    BlurHeaderBox(
+        title = stringResource(R.string.ir_jammer),
+        onBack = if (navController != null) ({ navController.popBackStack() }) else null
+    ) { headerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(top = headerPadding)
         ) {
-            Spacer(modifier = Modifier.height(1.dp))
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    modifier = Modifier.size(160.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSending) {
-                        WavyCircularProgressIndicator(
-                            modifier = Modifier.size(160.dp),
-                            progress = progressPercent / 100f,
-                            color = accentColor
-                        )
-                    }
-
-                    IconButton(
+            when {
+                buttons == null -> LoadingScreen()
+                buttons!!.isEmpty() -> Text(
+                    text = stringResource(R.string.ir_file_not_found, sourceLabel),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                )
+                else -> {
+                    IrExpressivePowerButton(
+                        active = isSending,
+                        enabled = true,
                         onClick = {
                             if (isSending) {
                                 jammerJob?.cancel()
                                 jammerJob = null
                                 isSending = false
                                 statusMessage = context.getString(R.string.ir_storm_stopped)
-                            } else if (buttons!!.isNotEmpty()) {
+                            } else {
                                 isSending = true
                                 statusMessage = context.getString(R.string.ir_jammer_sending_signals)
                                 sentCommands = 0
-                                progressPercent = 0
                                 jammerJob = scope.launch(Dispatchers.Default) {
                                     try {
                                         val list = buttons!!
-                                        val total = list.size.coerceAtLeast(1)
                                         var cycle = 0
 
                                         while (kotlinx.coroutines.currentCoroutineContext().isActive && isSending) {
@@ -3665,10 +3385,9 @@ fun IRJammerScreen(navController: NavController? = null) {
                                                     transmitIr(context, btn)
                                                 }
                                                 withContext(Dispatchers.Main) {
-                                                    sentCommands = (cycle - 1) * total + index + 1
-                                                    progressPercent = (((index + 1) * 100f) / total).toInt().coerceIn(0, 100)
+                                                    sentCommands = index + 1
                                                     statusMessage = context.getString(R.string.ir_jammer_sending_signals) +
-                                                        " · цикл $cycle"
+                                                        " · cycle $cycle"
                                                 }
                                                 delay(8)
                                             }
@@ -3684,66 +3403,24 @@ fun IRJammerScreen(navController: NavController? = null) {
                                 }
                             }
                         },
-                        enabled = buttons!!.isNotEmpty(),
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+
+                    Column(
                         modifier = Modifier
-                            .size(100.dp)
-                            .clip(CircleShape)
-                            .background(if (isSending) accentColor.copy(alpha = 0.2f) else Color.Gray.copy(alpha = 0.2f))
+                            .align(Alignment.Center)
+                            .offset(y = 164.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.PowerSettingsNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(56.dp),
-                            tint = if (isSending) accentColor else Color.White
+                        Text(
+                            text = "$sentCommands / ${buttons!!.size}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(32.dp))
-
-                Text(
-                    text = statusMessage,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = accentColor
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "$sentCommands / ${buttons!!.size}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                DolphyLinearProgressIndicator(
-                    progress = progressPercent / 100f,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp),
-                    color = accentColor,
-                    trackColor = Color.Gray.copy(alpha = 0.3f)
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "$progressPercent%",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White
-                )
             }
         }
     }
 }
-
-
-
-

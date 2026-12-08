@@ -1,5 +1,7 @@
 package com.droid.dolphy.bluetooth.audio
 
+import com.droid.dolphy.DolphyIconButton
+
 import android.Manifest
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
@@ -55,7 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -133,6 +135,7 @@ object BluetoothStressBus {
     }
 }
 
+@android.annotation.SuppressLint("MissingPermission")
 class BluetoothStressService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var l2capJob: Job? = null
@@ -232,7 +235,11 @@ class BluetoothStressService : Service() {
                     continue
                 }
                 try {
-                    val socket = device.createL2capChannel(0x1001)
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        l2capDisabledForSession = true
+                        continue
+                    }
+                    val socket = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) device.createL2capChannel(0x1001) else error("L2CAP requires Android 10")
                     socket.connect()
                     socket.close()
                     logBurst("L2CAP connect+close")
@@ -402,8 +409,8 @@ fun BtAudioStressScanScreen(navController: NavController) {
                     result.scanRecord?.deviceName
                 }.orEmpty()
                 val probablyAudio = isLikelyAudioName(name) ||
-                    d.type == BluetoothDevice.DEVICE_TYPE_LE ||
-                    d.type == BluetoothDevice.DEVICE_TYPE_DUAL
+                    (try { d.type } catch (_: SecurityException) { BluetoothDevice.DEVICE_TYPE_UNKNOWN }) == BluetoothDevice.DEVICE_TYPE_LE ||
+                    (try { d.type } catch (_: SecurityException) { BluetoothDevice.DEVICE_TYPE_UNKNOWN }) == BluetoothDevice.DEVICE_TYPE_DUAL
                 if (probablyAudio) {
                     addOrUpdateDevice(d, result.rssi, "BLE")
                 }
@@ -421,7 +428,7 @@ fun BtAudioStressScanScreen(navController: NavController) {
             scanning = true
             return
         }
-        scanning = adapter.startDiscovery()
+        scanning = try { adapter.startDiscovery() } catch (_: SecurityException) { false }
         try {
             val settings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
@@ -473,7 +480,7 @@ fun BtAudioStressScanScreen(navController: NavController) {
                     }
                     BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
                         if (adapter?.isEnabled == true && keepScanning) {
-                            scanning = adapter.startDiscovery()
+                            scanning = try { adapter.startDiscovery() } catch (_: SecurityException) { false }
                         }
                     }
                 }
@@ -521,9 +528,9 @@ fun BtAudioStressScanScreen(navController: NavController) {
     MaterialBackground(accentColor = accentColor) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background.copy(alpha = 0.74f)) {
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0f),
+                containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
-                    TopAppBar(
+                    CenterAlignedTopAppBar(
                         title = {
                             Text(
                                 text = "BT-Audio sttest",
@@ -532,7 +539,7 @@ fun BtAudioStressScanScreen(navController: NavController) {
                             )
                         },
                         navigationIcon = {
-                            IconButton(onClick = { navController.popBackStack() }) {
+                            DolphyIconButton(onClick = { navController.popBackStack() }) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = stringResource(R.string.cd_back),
@@ -541,7 +548,7 @@ fun BtAudioStressScanScreen(navController: NavController) {
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             titleContentColor = MaterialTheme.colorScheme.onSurface,
                             navigationIconContentColor = MaterialTheme.colorScheme.onSurface
                         )
@@ -555,7 +562,7 @@ fun BtAudioStressScanScreen(navController: NavController) {
                         .padding(padding)
                         .padding(horizontal = 16.dp)
                 ) {
-                    Button(
+                    com.droid.dolphy.AccentButton(
                         onClick = {
                             val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
                             if (!hasPermissions()) {
@@ -577,7 +584,7 @@ fun BtAudioStressScanScreen(navController: NavController) {
                         items(devices.values.sortedByDescending { it.rssi }, key = { it.address }) { device ->
                             Card(
                                 colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                 )
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -597,7 +604,7 @@ fun BtAudioStressScanScreen(navController: NavController) {
                                     )
                                     Text("Source: ${device.source}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(Modifier.height(8.dp))
-                                    Button(
+                                    com.droid.dolphy.AccentButton(
                                         onClick = {
                                             val route = "other/bt_audio_stress_run/${Uri.encode(device.name)}/${Uri.encode(device.address)}/${device.rssi}"
                                             navController.navigate(route)
@@ -667,7 +674,7 @@ fun BtAudioStressRunScreen(
     val accentColor = MaterialTheme.colorScheme.primary
     MaterialBackground(accentColor = accentColor) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background.copy(alpha = 0.74f)) {
-            Scaffold(containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0f)) { padding ->
+            Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -679,7 +686,7 @@ fun BtAudioStressRunScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { navController.popBackStack() }) {
+                        DolphyIconButton(onClick = { navController.popBackStack() }) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = null,
@@ -705,7 +712,7 @@ fun BtAudioStressRunScreen(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Button(
+                    com.droid.dolphy.AccentButton(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { if (running) stopService() else startService() }
                     ) {
@@ -743,7 +750,7 @@ fun BtAudioStressRunScreen(
                             contentPadding = PaddingValues(bottom = 80.dp)
                         ) {
                             itemsIndexed(items = logs, key = { index, line -> "$index-$line" }) { _, line ->
-                                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))) {
+                                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                                     Text(
                                         text = line,
                                         modifier = Modifier.padding(10.dp),

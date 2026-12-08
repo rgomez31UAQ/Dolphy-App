@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.droid.dolphy.plugin.PluginBluetoothHooks
+import com.droid.dolphy.plugin.PluginBleModeRegistry
+import org.json.JSONObject
 
 object BleSpamRuntime {
     private const val PREFS = "DolphyPrefs"
@@ -47,9 +50,13 @@ object BleSpamRuntime {
     }
 
     fun setBleDelay(delay: Int) {
-        val clamped = delay.coerceIn(10, 1000)
+        val decision = PluginBluetoothHooks.action("bluetooth.ble.delay.change", JSONObject().put("delayMs", delay))
+        if (decision.cancelled || decision.handled) return
+        val effectiveDelay = runCatching { JSONObject(decision.payloadJson).optInt("delayMs", delay) }.getOrDefault(delay)
+        val clamped = effectiveDelay.coerceIn(10, 1000)
         _bleDelay.value = clamped
         Helper.delay = clamped
+        PluginBleModeRegistry.delayChanged(clamped)
     }
 
     fun trackSentPackets(count: Int = 1) {
@@ -62,6 +69,11 @@ object BleSpamRuntime {
     }
 
     fun toggleBleSpam(type: SpamType, subtype: Any?) {
+        val decision = PluginBluetoothHooks.action(
+            "bluetooth.ble.mode.toggle",
+            JSONObject().put("type", type.name.lowercase()).put("subtype", subtype?.toString()).put("active", _spammingStates.value[Pair(type, subtype)] == true),
+        )
+        if (decision.cancelled || decision.handled) return
         val key = Pair(type, subtype)
         val isCurrentlySpamming = _spammingStates.value[key] == true
         if (isCurrentlySpamming) {
@@ -79,6 +91,8 @@ object BleSpamRuntime {
     }
 
     fun toggleKitchenSink() {
+        val decision = PluginBluetoothHooks.action("bluetooth.ble.kitchen_sink.toggle", JSONObject().put("active", kitchenSinkJob != null))
+        if (decision.cancelled || decision.handled) return
         if (kitchenSinkJob != null) {
             stopKitchenSink()
         } else {
@@ -89,15 +103,20 @@ object BleSpamRuntime {
     }
 
     fun stopAllBleSpam() {
+        val decision = PluginBluetoothHooks.action("bluetooth.ble.stop_all", JSONObject().put("activeCount", spammers.size).put("kitchenSinkActive", kitchenSinkJob != null))
+        if (decision.cancelled || decision.handled) return
         spammers.values.forEach { it.stop() }
         spammers.clear()
         _spammingStates.value = emptyMap()
         stopKitchenSink()
+        PluginBleModeRegistry.stopAll()
         updateNotification()
         updateWidgets()
     }
 
     fun toggleSection(section: BleSection) {
+        val decision = PluginBluetoothHooks.action("bluetooth.ble.section.toggle", JSONObject().put("section", section.route).put("active", isSectionActive(section)))
+        if (decision.cancelled || decision.handled) return
         val keys = sectionKeys(section)
         val anyActive = keys.any { _spammingStates.value[it] == true }
         if (anyActive) {
@@ -137,6 +156,7 @@ object BleSpamRuntime {
             SpamType.FAST_PAIR -> FastPairSpam()
             SpamType.SWIFT_PAIR -> SwiftPairSpam()
             SpamType.XIAOMI -> XiaomiQuickConnect()
+            SpamType.VIVO -> VivoSpam(subtype as? VivoDevice.Type ?: VivoDevice.Type.TWS)
             SpamType.PHANTOM -> BluetoothPhantomSpammer()
         }
     }
@@ -147,7 +167,9 @@ object BleSpamRuntime {
                 Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.DEVICE, false)),
                 Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.NOTYOURDEVICE, false)),
                 Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.ACTION, false)),
-                Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.ACTION, true))
+                Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.ACTION, true)),
+                Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.ICLOUD_SPOOF, false)),
+                Pair(SpamType.CONTINUITY, ContinuityMode(ContinuityType.NEARBY_INFO, false))
             )
             BleSection.SAMSUNG -> listOf(
                 Pair(SpamType.EASY_SETUP, EasySetupDevice.Type.WATCH),
@@ -156,6 +178,10 @@ object BleSpamRuntime {
             BleSection.ANDROID -> listOf(Pair(SpamType.FAST_PAIR, null))
             BleSection.WINDOWS -> listOf(Pair(SpamType.SWIFT_PAIR, null))
             BleSection.XIAOMI -> listOf(Pair(SpamType.XIAOMI, null))
+            BleSection.VIVO -> listOf(
+                Pair(SpamType.VIVO, VivoDevice.Type.TWS),
+                Pair(SpamType.VIVO, VivoDevice.Type.GAMEPAD)
+            )
             BleSection.PHANTOM -> listOf(Pair(SpamType.PHANTOM, null))
         }
     }
@@ -190,6 +216,7 @@ object BleSpamRuntime {
         if (isSectionActive(BleSection.ANDROID)) activeSections += "Android"
         if (isSectionActive(BleSection.WINDOWS)) activeSections += "Windows"
         if (isSectionActive(BleSection.XIAOMI)) activeSections += "Xiaomi"
+        if (isSectionActive(BleSection.VIVO)) activeSections += "Vivo"
         if (isSectionActive(BleSection.PHANTOM)) activeSections += "Phantom"
         if (_kitchenSinkActive.value) activeSections += "Kitchen sink"
 
@@ -224,9 +251,11 @@ object BleSpamRuntime {
             .setContentTitle("BLE Spam")
             .setContentText(text)
             .setOngoing(true)
-            .addAction(0, "Остановить", stopPending)
+            .addAction(0, "Stop", stopPending)
             .build()
 
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
     }
 

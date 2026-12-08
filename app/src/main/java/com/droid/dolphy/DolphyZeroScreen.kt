@@ -107,8 +107,8 @@ fun DolphyZeroScreen(navController: NavController) {
                 ZeroMenuItem("IR", "IR Storm", ZeroAction.Navigate("ir_storm")),
                 ZeroMenuItem("IJ", "IR Jammer", ZeroAction.Navigate("ir_jammer")),
                 ZeroMenuItem("AR", "Archive", ZeroAction.Navigate("user_ir_remotes")),
-                ZeroMenuItem("JS", "JS Runner", ZeroAction.ShowMessage("JS Runner не реализован в Android-версии")),
-                ZeroMenuItem("UP", "Updater", ZeroAction.ShowMessage("Updater доступен только в firmware"))
+                ZeroMenuItem("JS", "JS Runner", ZeroAction.ShowMessage("JS Runner is not implemented in the Android version")),
+                ZeroMenuItem("UP", "Updater", ZeroAction.ShowMessage("Updater is firmware-only"))
             )
         )
     }
@@ -121,7 +121,7 @@ fun DolphyZeroScreen(navController: NavController) {
                 ZeroMenuItem("IR", "Infrared", ZeroAction.Navigate("ir_flipper_home")),
                 ZeroMenuItem("RF", "125 kHz RFID", ZeroAction.Navigate("nfc_tools")),
                 ZeroMenuItem("NF", "NFC", ZeroAction.Navigate("nfc_tools")),
-                ZeroMenuItem("U2", "U2F", ZeroAction.ShowMessage("U2F не поддерживается Android-версией")),
+                ZeroMenuItem("U2", "U2F", ZeroAction.ShowMessage("U2F is not supported by the Android version")),
                 ZeroMenuItem("AR", "Archive", ZeroAction.Navigate("user_ir_remotes"))
             )
         )
@@ -156,7 +156,7 @@ fun DolphyZeroScreen(navController: NavController) {
     fun goBack() {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         if(menuStack.size > 1) {
-            menuStack.removeLast()
+            menuStack.removeAt(menuStack.lastIndex)
             selectedIndex = 0
         } else {
             navController.popBackStack()
@@ -198,7 +198,7 @@ fun DolphyZeroScreen(navController: NavController) {
                 .systemBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            IconButton(onClick = { goBack() }) {
+            DolphyIconButton(onClick = { goBack() }) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
@@ -217,8 +217,7 @@ fun DolphyZeroScreen(navController: NavController) {
                         .fillMaxWidth()
                         .aspectRatio(0.58f)
                         .clip(RoundedCornerShape(36.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(36.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(20.dp)
                 ) {
                     Column(
@@ -378,7 +377,7 @@ private fun MiniFirmwareScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
-                        .background(if(selected) accent else Color.Transparent)
+                        .background(if(selected) accent else MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -495,7 +494,7 @@ private fun CircleActionButton(
             .size(size)
             .clip(CircleShape)
             .background(
-                if(accent == Color.Black) Color.Transparent else accent.copy(alpha = 0.18f)
+                if(accent == Color.Black) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.secondaryContainer
             )
             .border(1.dp, accent.copy(alpha = 0.7f), CircleShape)
             .clickable(onClick = onClick),

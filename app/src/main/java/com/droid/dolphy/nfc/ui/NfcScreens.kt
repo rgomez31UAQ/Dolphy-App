@@ -1,4 +1,7 @@
 package com.droid.dolphy.nfc.ui
+import com.droid.dolphy.AppLocale
+
+import com.droid.dolphy.DolphyIconButton
 
 import android.app.Activity
 import android.app.PendingIntent
@@ -54,13 +57,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import com.droid.dolphy.MaterialBackground
+import com.droid.dolphy.BlurHeaderBox
 import com.droid.dolphy.MaterialCard
 import com.droid.dolphy.R
-import com.droid.dolphy.SectionTopBar
 import com.droid.dolphy.TextGray
 import com.droid.dolphy.TintedFrameAnimation
 import com.droid.dolphy.nfc.EmulatedNfcTag
@@ -72,167 +75,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
-
-@Composable
-fun NfcMasterKeyScreen(navController: NavController, viewModel: NfcViewModel) {
-    val context = LocalContext.current
-    val activity = context as? Activity
-    val isRunning by viewModel.masterKeyRunning.collectAsState()
-    val currentKey by viewModel.currentKey.collectAsState()
-    val accent = MaterialTheme.colorScheme.primary
-
-
-    val adapter = remember(activity) { activity?.let { NfcAdapter.getDefaultAdapter(it) } }
-    val nfcEnabled = adapter != null && adapter.isEnabled
-    var showNfcDialog by remember { mutableStateOf(false) }
-
-    val infinite = rememberInfiniteTransition(label = "nfc_master_key")
-    val scale by infinite.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(animation = tween(1000), repeatMode = RepeatMode.Reverse),
-        label = "master_key_scale",
-    )
-
-    DisposableEffect(Unit) {
-        onDispose {
-            viewModel.stopMasterKey()
-        }
-    }
-
-    MaterialBackground(accentColor = accent) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                SectionTopBar(
-                    transparent = true,
-                    title = stringResource(R.string.nfc_master_key_title),
-                    onBack = { navController.popBackStack() }
-                )
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        if (isRunning) {
-                            Image(
-                                painter = painterResource(id = R.drawable.nfc_dolphin_emulation_51x64_transparent),
-                                contentDescription = "Master Key Running",
-                                modifier = Modifier
-                                    .size(width = 153.dp, height = 192.dp)
-                                    .graphicsLayer(scaleX = scale, scaleY = scale),
-                                colorFilter = ColorFilter.tint(accent),
-                            )
-                        } else {
-                            Image(
-                                painter = painterResource(id = R.drawable.passport_bad2_46x49),
-                                contentDescription = "Ready to Start",
-                                modifier = Modifier
-                                    .size(width = 138.dp, height = 147.dp)
-                                    .graphicsLayer(scaleX = scale, scaleY = scale),
-                                colorFilter = ColorFilter.tint(
-                                    color = accent,
-                                    blendMode = BlendMode.Modulate
-                                ),
-                            )
-                        }
-
-                        if (isRunning && currentKey.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Text(
-                                text = currentKey,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = accent
-                            )
-                        }
-                    }
-                }
-
-
-                Button(
-                    onClick = {
-                        if (isRunning) {
-                            viewModel.stopMasterKey()
-                        } else {
-                            if (nfcEnabled) {
-                                viewModel.startMasterKey()
-                            } else {
-                                showNfcDialog = true
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                        .height(56.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isRunning) MaterialTheme.colorScheme.error else accent,
-                        contentColor = if (isRunning) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Text(
-                        text = if (isRunning) "Стоп" else "Начать подбор",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-
-
-    if (showNfcDialog) {
-        AlertDialog(
-            onDismissRequest = { },
-            title = {
-                Text(
-                    text = "NFC выключен",
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Text(
-                    text = "Для работы функции Мастер ключ необходимо включить NFC в настройках устройства.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-
-                        val intent = Intent(Settings.ACTION_NFC_SETTINGS).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        }
-                        context.startActivity(intent)
-                    }
-                ) {
-                    Text(
-                        text = "Настройки",
-                        color = accent,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surface
-        )
-    }
-
-
-    LaunchedEffect(nfcEnabled) {
-        if (nfcEnabled && showNfcDialog) {
-            showNfcDialog = false
-        }
-    }
-}
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NfcWaitScreen(navController: NavController, viewModel: NfcViewModel) {
@@ -240,9 +84,12 @@ fun NfcWaitScreen(navController: NavController, viewModel: NfcViewModel) {
     val activity = context as? Activity
     val accent = MaterialTheme.colorScheme.primary
     val adapter = remember(activity) { activity?.let { NfcAdapter.getDefaultAdapter(it) } }
-    val nfcReady = adapter != null && adapter.isEnabled
+    var nfcReady by remember {
+        mutableStateOf(adapter != null && adapter.isEnabled)
+    }
 
-    DisposableEffect(activity) {
+
+    DisposableEffect(activity, nfcReady) {
         if(activity != null && nfcReady) {
             enableNfcForegroundDispatch(activity, enabled = true)
         }
@@ -253,62 +100,62 @@ fun NfcWaitScreen(navController: NavController, viewModel: NfcViewModel) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        MaterialBackground(accentColor = accent) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-            ) {
-                NfcTopBar(
-                    title = stringResource(R.string.nfc_read_title),
-                    onBack = { navController.popBackStack() },
-            onHistory = { navController.navigate("other/nfc_history") },
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if(nfcReady) {
-                            TintedFrameAnimation(
-                                frames = listOf(
-                                    R.drawable.mm_nfc_14_frame_01,
-                                    R.drawable.mm_nfc_14_frame_02,
-                                    R.drawable.mm_nfc_14_frame_03,
-                                    R.drawable.mm_nfc_14_frame_04,
-                                ),
-                                modifier = Modifier.size(width = 53.dp, height = 53.dp),
-                                frameDelayMs = 333L,
-                                tintColor = accent,
-                                contentDescription = "NFC reading animation",
-                            )
-                        } else {
-                            Image(
-                                painter = painterResource(id = R.drawable.passport_bad2_46x49),
-                                contentDescription = "NFC unavailable",
-                                modifier = Modifier.size(width = 138.dp, height = 147.dp),
-                                colorFilter = ColorFilter.tint(
-                                    color = accent,
-                                    blendMode = BlendMode.Modulate
-                                ),
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = if(nfcReady) "Приложите метку к телефону" else "NFC недоступен",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontWeight = FontWeight.SemiBold,
+    NfcHeaderScaffold(
+        title = stringResource(R.string.nfc_read_title),
+        onBack = { navController.popBackStack() },
+        onHistory = { navController.navigate("other/nfc_history") },
+        accentColor = accent,
+    ) { headerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = headerPadding + 24.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if(nfcReady) {
+                        TintedFrameAnimation(
+                            frames = listOf(
+                                R.drawable.mm_nfc_14_frame_01,
+                                R.drawable.mm_nfc_14_frame_02,
+                                R.drawable.mm_nfc_14_frame_03,
+                                R.drawable.mm_nfc_14_frame_04,
+                            ),
+                            modifier = Modifier.size(width = 53.dp, height = 53.dp),
+                            frameDelayMs = 333L,
+                            tintColor = accent,
+                            contentDescription = "NFC reading animation",
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if(nfcReady) "Ожидание NFC..." else "Включите NFC в настройках телефона",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextGray,
-                            modifier = Modifier.padding(top = 4.dp),
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.passport_bad2_46x49),
+                            contentDescription = "NFC unavailable",
+                            modifier = Modifier.size(width = 138.dp, height = 147.dp),
+                            colorFilter = ColorFilter.tint(
+                                color = accent,
+                                blendMode = BlendMode.Modulate
+                            ),
                         )
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if(nfcReady) AppLocale.getString(context, R.string.nfc_detail_1) else AppLocale.getString(context, R.string.nfc_detail_2),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if(nfcReady) {
+                            stringResource(R.string.nfc_waiting)
+                        } else {
+                            AppLocale.getString(context, R.string.nfc_detail_3)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
         }
@@ -320,31 +167,22 @@ fun NfcHistoryScreen(navController: NavController, viewModel: NfcViewModel) {
     val accent = MaterialTheme.colorScheme.primary
     val history by viewModel.history.collectAsState()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        MaterialBackground(accentColor = accent) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-            ) {
-                NfcTopBar(
-                    title = stringResource(R.string.nfc_history),
-                    onBack = { navController.popBackStack() },
-                    onHistory = null,
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 140.dp),
-                ) {
-                    items(history) { item ->
-                        HistoryRow(item = item) {
-                        navController.navigate("other/nfc_result/${item.id}")
-                        }
-                    }
+    NfcHeaderScaffold(
+        title = stringResource(R.string.nfc_history),
+        onBack = { navController.popBackStack() },
+        onHistory = null,
+        accentColor = accent,
+    ) { headerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = headerPadding + 12.dp, bottom = 140.dp),
+        ) {
+            items(history) { item ->
+                HistoryRow(item = item) {
+                navController.navigate("other/nfc_result/${item.id}")
                 }
             }
         }
@@ -363,164 +201,162 @@ fun NfcResultScreen(navController: NavController, viewModel: NfcViewModel, scanI
     var showSavedDialog by remember { mutableStateOf(false) }
     var emulationName by remember { mutableStateOf("") }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        MaterialBackground(accentColor = accent) {
-            Column(
+    NfcHeaderScaffold(
+        title = stringResource(R.string.nfc_info_title),
+        onBack = { navController.popBackStack() },
+        onHistory = { navController.navigate("other/nfc_history") },
+        accentColor = accent,
+    ) { headerPadding ->
+        if(scan == null) {
+            Text(
+                stringResource(R.string.nfc_loading),
+                color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
-            ) {
-                NfcTopBar(
-                    title = stringResource(R.string.nfc_info_title),
-                    onBack = { navController.popBackStack() },
-            onHistory = { navController.navigate("other/nfc_history") },
-                )
+                    .padding(top = headerPadding + 12.dp)
+                    .padding(horizontal = 16.dp),
+            )
+            return@NfcHeaderScaffold
+        }
+        val link = extractFirstUrl(scan!!.ndefContent)
+        val canCopyForEmulation = isEmulationSupported(scan!!)
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if(scan == null) {
-                    Text(stringResource(R.string.nfc_loading), color = MaterialTheme.colorScheme.onBackground)
-                    return@MaterialBackground
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = headerPadding + 12.dp, bottom = 140.dp),
+        ) {
+            item {
+                SectionCard(title = stringResource(R.string.nfc_section_main)) {
+                    KeyValue("UID (hex)", scan!!.uidHex)
+                    KeyValue(AppLocale.getString(context, R.string.nfc_detail_4), scan!!.techListCsv)
+                    KeyValue("Writable", scan!!.writable?.let { if(it) AppLocale.getString(context, R.string.nfc_detail_5) else AppLocale.getString(context, R.string.nfc_detail_6) } ?: "—")
+                    KeyValue(AppLocale.getString(context, R.string.nfc_detail_7), scan!!.maxSizeBytes?.let { "$it bytes" } ?: "—")
                 }
-                val link = extractFirstUrl(scan!!.ndefContent)
-                val canCopyForEmulation = isEmulationSupported(scan!!)
+            }
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 140.dp),
-                ) {
-                    item {
-                        SectionCard(title = stringResource(R.string.nfc_section_main)) {
-                            KeyValue("UID (hex)", scan!!.uidHex)
-                            KeyValue("Технологии", scan!!.techListCsv)
-                            KeyValue("Writable", scan!!.writable?.let { if(it) "Да" else "Нет" } ?: "—")
-                            KeyValue("Размер памяти", scan!!.maxSizeBytes?.let { "$it bytes" } ?: "—")
-                        }
-                    }
-
-                    if(!scan!!.ndefRecordType.isNullOrBlank()) {
-                        item {
-                            SectionCard(title = stringResource(R.string.nfc_section_ndef)) {
-                                KeyValue("Тип записи", scan!!.ndefRecordType ?: "—")
-                                KeyValue("Содержимое", scan!!.ndefContent ?: "—")
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { showHex = !showHex }
-                                        .padding(vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                ) {
-                                    Text(
-                                        text = if(showHex) "Скрыть HEX" else "Показать HEX",
-                                        color = accent,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                                if(showHex) {
-                                    KeyValue("HEX", scan!!.ndefHex ?: "—")
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        SectionCard(title = stringResource(R.string.nfc_section_analysis)) {
-                            KeyValue("NTAG", scan!!.ntagType ?: "—")
-                            KeyValue("Read-only", scan!!.isReadOnly?.let { if(it) "Да" else "Нет" } ?: "—")
-                            KeyValue(
-                                "Password protection",
-                                when {
-                                    scan!!.passwordProtectionSupported != true -> "—"
-                                    scan!!.passwordProtectionEnabled == true -> "Включено"
-                                    scan!!.passwordProtectionEnabled == false -> "Выключено"
-                                    else -> "Неизвестно"
-                                },
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            KeyValue("Вердикт", scan!!.analysisVerdict)
-                        }
-                    }
-
-                    if(scan!!.emvDetected) {
-                        item {
-                            SectionCard(title = stringResource(R.string.nfc_section_emv)) {
-                                val lines = scan!!.emvInfo.orEmpty()
-                                    .lineSequence()
-                                    .map { it.trim() }
-                                    .filter { it.isNotEmpty() }
-                                    .toList()
-                                if(lines.isEmpty()) {
-                                    KeyValue("Тип", "EMV карта")
-                                } else {
-                                    lines.forEach { line ->
-                                        val idx = line.indexOf(':')
-                                        if(idx > 0 && idx < line.lastIndex) {
-                                            val key = line.substring(0, idx).trim()
-                                            val value = line.substring(idx + 1).trim()
-                                            KeyValue(key, value)
-                                        } else {
-                                            Text(
-                                                text = line,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (!link.isNullOrBlank()) {
-                        item {
-                            SectionCard(title = stringResource(R.string.nfc_section_link)) {
-                                Text(
-                                    text = link,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = accent,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { uriHandler.openUri(link) }
-                                        .padding(vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    item {
-                        if (canCopyForEmulation) {
-                            MaterialCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        emulationName = "Копия ${scan!!.type.ifBlank { "метки" }}"
-                                        showCopyDialog = true
-                                    },
-                                accentColor = accent,
-                                cornerRadius = 12.dp,
-                            ) {
-                                Text(
-                                    text = "Копировать метку для эмуляции",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = accent,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(vertical = 12.dp)
-                                )
-                            }
-                        } else {
+            if(!scan!!.ndefRecordType.isNullOrBlank()) {
+                item {
+                    SectionCard(title = stringResource(R.string.nfc_section_ndef)) {
+                        KeyValue(AppLocale.getString(context, R.string.nfc_detail_8), scan!!.ndefRecordType ?: "—")
+                        KeyValue(AppLocale.getString(context, R.string.nfc_detail_9), scan!!.ndefContent ?: "—")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showHex = !showHex }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
                             Text(
-                                text = "Эту метку эмулировать не получится",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextGray,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                                text = if(showHex) AppLocale.getString(context, R.string.nfc_detail_10) else AppLocale.getString(context, R.string.nfc_detail_11),
+                                color = accent,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
+                        if(showHex) {
+                            KeyValue("HEX", scan!!.ndefHex ?: "—")
+                        }
                     }
+                }
+            }
+
+            item {
+                SectionCard(title = stringResource(R.string.nfc_section_analysis)) {
+                    KeyValue("NTAG", scan!!.ntagType ?: "—")
+                    KeyValue("Read-only", scan!!.isReadOnly?.let { if(it) AppLocale.getString(context, R.string.nfc_detail_5) else AppLocale.getString(context, R.string.nfc_detail_6) } ?: "—")
+                    KeyValue(
+                        "Password protection",
+                        when {
+                            scan!!.passwordProtectionSupported != true -> "—"
+                            scan!!.passwordProtectionEnabled == true -> AppLocale.getString(context, R.string.nfc_detail_12)
+                            scan!!.passwordProtectionEnabled == false -> AppLocale.getString(context, R.string.nfc_detail_13)
+                            else -> AppLocale.getString(context, R.string.nfc_detail_14)
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    KeyValue(AppLocale.getString(context, R.string.nfc_detail_15), scan!!.analysisVerdict)
+                }
+            }
+
+            if(scan!!.emvDetected) {
+                item {
+                    SectionCard(title = stringResource(R.string.nfc_section_emv)) {
+                        val lines = scan!!.emvInfo.orEmpty()
+                            .lineSequence()
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .toList()
+                        if(lines.isEmpty()) {
+                            KeyValue(AppLocale.getString(context, R.string.nfc_detail_16), AppLocale.getString(context, R.string.nfc_detail_17))
+                        } else {
+                            lines.forEach { line ->
+                                val idx = line.indexOf(':')
+                                if(idx > 0 && idx < line.lastIndex) {
+                                    val key = line.substring(0, idx).trim()
+                                    val value = line.substring(idx + 1).trim()
+                                    KeyValue(key, value)
+                                } else {
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!link.isNullOrBlank()) {
+                item {
+                    SectionCard(title = stringResource(R.string.nfc_section_link)) {
+                        Text(
+                            text = link,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { uriHandler.openUri(link) }
+                                .padding(vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            item {
+                if (canCopyForEmulation) {
+                    MaterialCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                emulationName = context.getString(R.string.nfc_copy_title)
+                                showCopyDialog = true
+                            },
+                        accentColor = accent,
+                        cornerRadius = 12.dp,
+                    ) {
+                        Text(
+                            text = AppLocale.getString(context, R.string.nfc_detail_18),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = AppLocale.getString(context, R.string.nfc_detail_19),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    )
                 }
             }
         }
@@ -542,9 +378,9 @@ fun NfcResultScreen(navController: NavController, viewModel: NfcViewModel, scanI
                 }
             },
             confirmButton = {
-                TextButton(
+                com.droid.dolphy.AccentButton(
                     onClick = {
-                        val name = emulationName.trim().ifBlank { "Копия метки" }
+                        val name = emulationName.trim().ifBlank { AppLocale.getString(context, R.string.nfc_detail_20) }
                         val url = buildEmulationUrl(scan)
                         val tags = NfcTagEmulationStore.loadTags(context)
                         val copy = EmulatedNfcTag(
@@ -559,7 +395,7 @@ fun NfcResultScreen(navController: NavController, viewModel: NfcViewModel, scanI
                 ) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCopyDialog = false }) { Text(stringResource(R.string.cancel)) }
+                com.droid.dolphy.AccentButton(onClick = { showCopyDialog = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -570,7 +406,7 @@ fun NfcResultScreen(navController: NavController, viewModel: NfcViewModel, scanI
             title = { Text(stringResource(R.string.nfc_saved_title)) },
             text = { Text(stringResource(R.string.nfc_saved_message)) },
             confirmButton = {
-                TextButton(
+                com.droid.dolphy.AccentButton(
                     onClick = {
                         showSavedDialog = false
                 navController.navigate("other/nfc_emulator_list")
@@ -578,30 +414,34 @@ fun NfcResultScreen(navController: NavController, viewModel: NfcViewModel, scanI
                 ) { Text(stringResource(R.string.nfc_go)) }
             },
             dismissButton = {
-                TextButton(onClick = { showSavedDialog = false }) { Text(stringResource(R.string.close)) }
+                com.droid.dolphy.AccentButton(onClick = { showSavedDialog = false }) { Text(stringResource(R.string.close)) }
             }
         )
     }
 }
 
 @Composable
-private fun NfcTopBar(
+private fun NfcHeaderScaffold(
     title: String,
     onBack: () -> Unit,
     onHistory: (() -> Unit)?,
+    accentColor: Color,
+    content: @Composable (headerPadding: Dp) -> Unit,
 ) {
-    SectionTopBar(
-        transparent = true,
+    BlurHeaderBox(
         title = title,
         onBack = onBack,
+        accentColor = accentColor,
         actions = {
             if(onHistory != null) {
-                IconButton(onClick = onHistory) {
-                    Icon(Icons.Outlined.History, contentDescription = "История")
+                DolphyIconButton(onClick = onHistory) {
+                    Icon(Icons.Outlined.History, contentDescription = stringResource(R.string.nfc_detail_21))
                 }
             }
         },
-    )
+    ) { headerPadding ->
+        content(headerPadding)
+    }
 }
 
 @Composable
@@ -628,7 +468,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun KeyValue(key: String, value: String) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(text = key, style = MaterialTheme.typography.labelMedium, color = TextGray)
+        Text(text = key, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(modifier = Modifier.height(2.dp))
         Text(text = value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(modifier = Modifier.height(8.dp))
@@ -649,12 +489,12 @@ private fun HistoryRow(item: NfcScanEntity, onClick: () -> Unit) {
         Column {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(item.type, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Text(df.format(Date(item.scannedAtMillis)), style = MaterialTheme.typography.bodySmall, color = TextGray)
+                Text(df.format(Date(item.scannedAtMillis)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text("UID: ${item.uidHex}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(item.analysisVerdict, style = MaterialTheme.typography.bodySmall, color = TextGray)
+            Text(item.analysisVerdict, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

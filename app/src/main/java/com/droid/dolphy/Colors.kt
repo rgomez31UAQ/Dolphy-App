@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.Color
 val DarkBackground = Color(0xFF0F0E0D)
 val LightBackground = Color(0xFFF9F9F9)
 val BrighterSurface = Color(0xFF22201E)
-val OrangeAccent = Color(0xFFFF9800)
+val OrangeAccent = Color(0xFFFF6600)
 val OrangeBorder = Color(0xFFFFCC80)
 val TextWhite = Color(0xFFFFFFFF)
 val TextGray = Color(0xFFCFD8DC)
@@ -73,6 +73,11 @@ val CardBorderLight = Color(0xFF4A4A4A)
 val TextPrimary = Color(0xFFFFFFFF)
 val TextSecondary = Color(0xFFB0B0B0)
 val TextTertiary = Color(0xFF808080)
+
+fun contrastingContentColor(color: Color): Color {
+    val luminance = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
+    return if (luminance > 0.56f) Color(0xFF18120D) else Color.White
+}
 
 
 
@@ -175,3 +180,4 @@ fun getSplashGradientColors(accentColor: Color): List<Color> {
         )
     }
 }
+

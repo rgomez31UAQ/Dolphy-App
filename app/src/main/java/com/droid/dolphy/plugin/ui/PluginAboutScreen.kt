@@ -1,549 +1,203 @@
 package com.droid.dolphy.plugin.ui
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.droid.dolphy.MaterialBackground
+import com.droid.dolphy.BlurHeaderBox
 import com.droid.dolphy.MaterialCard
-import com.droid.dolphy.SectionTopBar
-import com.droid.dolphy.plugin.PluginIcons
+import com.droid.dolphy.R
 
 @Composable
 fun PluginAboutScreen(navController: NavController) {
     val accent = MaterialTheme.colorScheme.primary
+    BlurHeaderBox(
+        title = stringResource(R.string.plugin_about_title),
+        onBack = { navController.popBackStack() },
+        accentColor = accent,
+    ) { headerPadding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = headerPadding + 8.dp, bottom = 120.dp),
+        ) {
+            item {
+                GuideCard(
+                    icon = Icons.Default.Code,
+                    title = stringResource(R.string.plugin_about_guide_title),
+                    body = stringResource(R.string.plugin_about_guide_body),
+                    accent = accent,
+                )
+            }
+            item { SectionTitle(stringResource(R.string.pabout_section_minimal)) }
+            item {
+                CodeBlock(
+                    """
+                    __id__ = "radio_lab"
+                    __name__ = "Radio Lab"
+                    __version__ = "1.0.0"
+                    __author__ = "Developer"
+                    __description__ = "Bluetooth and Wi-Fi toolkit"
+                    __icon__ = "filled:bluetooth_searching"
 
-    MaterialBackground(accentColor = accent) {
-        Column(Modifier.fillMaxSize()) {
-            SectionTopBar(
-                title = "О плагинах",
-                onBack = { navController.popBackStack() },
-                accentColor = accent,
-            )
+                    class RadioLab(BasePlugin):
+                        def on_plugin_load(self):
+                            self.add_module(
+                                title="Radio Lab",
+                                description="Wireless diagnostics",
+                                icon="bluetooth",
+                                section="BLUETOOTH"
+                            )
 
-            LazyColumn(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(bottom = 120.dp, top = 8.dp),
-            ) {
-                item {
-                    GuideHeader(
-                        accent = accent,
-                        title = "Руководство автора",
-                        body = "Плагин - это файл .js. Импорт: Настройки -> Общие -> Плагины -> Выбрать файл.\n\n" +
-                            "Можно собирать экраны, карточки в Другое, Wi-Fi, BLE, NFC, IR, HTTP, " +
-                            "WebView, Root, Shizuku, shell и prefs.",
+                        def screen_main(self, ui, api, state):
+                            return ui.scaffold(
+                                title="Radio Lab",
+                                content=ui.column([
+                                    ui.card([
+                                        ui.text("Bluetooth", "titleLarge"),
+                                        ui.button("Scan", self.scan, fill_max_width=True)
+                                    ])
+                                ], padding=16, spacing=12, fill_max_size=True)
+                            )
+
+                        def scan(self):
+                            self.toast("Starting scan")
+                    """.trimIndent(),
+                )
+            }
+            item { SectionTitle(stringResource(R.string.pabout_section_full_access)) }
+            item {
+                GuideCard(
+                    icon = Icons.Default.Terminal,
+                    title = stringResource(R.string.pabout_title_root),
+                    body = stringResource(R.string.pabout_body_root),
+                    accent = accent,
+                )
+            }
+            item {
+                CodeBlock(
+                    """
+                    from java import jclass
+
+                    BluetoothAdapter = jclass("android.bluetooth.BluetoothAdapter")
+                    adapter = BluetoothAdapter.getDefaultAdapter()
+                    result = self.root("id; getenforce; ls /sys/class/udc")
+                    context = self.api.getContext()
+                    app_class = self.api.getClassLoader().loadClass(
+                        "com.droid.dolphy.MainActivity"
                     )
-                }
+                    """.trimIndent(),
+                )
+            }
+            item { SectionTitle(stringResource(R.string.pabout_section_radio)) }
+            item {
+                GuideCard(
+                    icon = Icons.Default.Bluetooth,
+                    title = stringResource(R.string.pabout_title_bluetooth),
+                    body = stringResource(R.string.pabout_body_bluetooth),
+                    accent = accent,
+                )
+            }
+            item {
+                GuideCard(
+                    icon = Icons.Default.Wifi,
+                    title = stringResource(R.string.pabout_title_wifi),
+                    body = stringResource(R.string.pabout_body_wifi),
+                    accent = accent,
+                )
+            }
+            item { SectionTitle(stringResource(R.string.pabout_section_hooking)) }
+            item {
+                GuideCard(
+                    icon = Icons.Default.Code,
+                    title = stringResource(R.string.pabout_title_hooks),
+                    body = stringResource(R.string.pabout_body_hooks),
+                    accent = accent,
+                )
+            }
+            item {
+                CodeBlock(
+                    """
+                    def on_plugin_load(self):
+                        self.hook_screen("ir_*", "ir_tools", "fab", 50)
+                        self.hook_action("infrared.transmit", 50)
+                        self.provide_service("infrared.transmitter", 100)
 
-                item { SectionTitle("1. Каркас файла") }
-                item {
-                    CodeBlock(
-                        """
-                        // @plugin id=my_tool name="My Tool" version=1.0
-                        // @description Demo author=you
+                    def screen_ir_tools(self, ui, api, state):
+                        return ui.icon_button("usb", self.open_usb)
 
-                        function onLoad(api) {
-                          // карточка в Другое
-                          api.other.add({ ... });
-                        }
+                    def hook_infrared_transmit(self, payload):
+                        payload["source"] = "plugin"
+                        return {"payload": payload}
 
-                        function screen_main(ui, api, state) {
-                          return ui.scaffold({
-                            topBar: { title: "My Tool", showBack: true },
-                            content: ui.column({ padding: 16, spacing: 12 }, [
-                              ui.text("Привет", { style: "headlineSmall" }),
-                              ui.button({ text: "Жми", onClick: function () {
-                                api.toast("OK");
-                              }})
-                            ])
-                          });
-                        }
+                    def service_infrared_transmitter_available(self, payload):
+                        return {"available": self.usb_connected()}
 
-                        // опционально:
-                        function onUnload(api) { /* cleanup, stopScan */ }
-                        """.trimIndent(),
+                    def service_infrared_transmitter_transmit(self, payload):
+                        if not self.usb_connected():
+                            return {"handled": False}
+                        ok = self.send_usb(
+                            payload["frequency"],
+                            payload["pattern"]
+                        )
+                        return {"handled": True, "ok": ok}
+                    """.trimIndent(),
+                )
+            }
+            item {
+                GuideCard(
+                    icon = Icons.Default.Security,
+                    title = stringResource(R.string.pabout_title_hook_modes),
+                    body = stringResource(R.string.pabout_body_hook_modes),
+                    accent = accent,
+                )
+            }
+            item { SectionTitle(stringResource(R.string.pabout_section_state)) }
+            item {
+                CodeBlock(
+                    """
+                    enabled = self.get_setting("enabled", True)
+                    self.set_setting("enabled", not enabled)
+
+                    self.api.registerSettings(
+                        "Radio Lab",
+                        '[{"type":"switch","key":"enabled","title":"Enabled","default":true}]'
                     )
-                }
-
-                item { SectionTitle("2. Разделы экрана Другое") }
-                item {
-                    GuideHeader(
-                        accent = accent,
-                        title = "Куда попадёт карточка",
-                        body = "Четыре встроенных раздела:\n\n" +
-                            "• INFRARED - инфракрасные инструменты\n" +
-                            "• BLUETOOTH - Bluetooth, BLE, HID\n" +
-                            "• ПРОЧЕЕ - NFC, QR, Wi-Fi, LAN\n" +
-                            "• ПЛАГИНЫ - карточки плагинов\n\n" +
-                            "Поле section в api.other.add выбирает раздел. " +
-                            "Алиасы: infrared/ir, bluetooth/ble, other/прочее, plugins/плагины. " +
-                            "Любая другая строка создаёт свою группу с этим названием.",
-                    )
-                }
-                item {
-                    CodeBlock(
-                        """
-                        // Встроенные (алиас = тот же раздел):
-                        section: "infrared"   // или "ir", "INFRARED"
-                        section: "bluetooth"  // или "bt", "ble", "BLUETOOTH"
-                        section: "other"      // или "прочее", "ПРОЧЕЕ"
-                        section: "plugins"    // или "плагины", "ПЛАГИНЫ" (по умолчанию)
-
-                        // Своя группа (любая другая строка = новый заголовок):
-                        section: "Root Tools"
-                        section: "Мои утилиты"
-                        section: "Home Lab"
-                        """.trimIndent(),
-                    )
-                }
-                item {
-                    VisualExample(
-                        accent = accent,
-                        icon = Icons.Default.Extension,
-                        title = "My Tool",
-                        description = "Пример карточки в выбранном разделе",
-                        code = """
-                            api.other.add({
-                              section: "bluetooth",
-                              title: "My Tool",
-                              description: "Короткое описание под заголовком",
-                              icon: "bluetooth_searching",
-                              screen: "main",
-                              color: 0xFF7C4DFF,
-                              order: 0
-                            });
-
-                            // Несколько карточек / экранов:
-                            api.other.add({
-                              section: "Root Tools",
-                              title: "Shell Lab",
-                              icon: "terminal",
-                              screen: "shell"
-                            });
-                        """.trimIndent(),
-                    )
-                }
-
-                item { SectionTitle("3. Иконка карточки в Другое") }
-                item {
-                    GuideHeader(
-                        accent = accent,
-                        title = "Поле icon",
-                        body = "Строковое имя иконки. Неизвестный ключ даёт extension.\n" +
-                            "Цвет: color как 0xAARRGGBB, например 0xFF4CAF50.",
-                    )
-                }
-                item {
-                    CodeBlock(
-                        "Доступные имена icon:\n" +
-                            PluginIcons.knownNames.joinToString(", "),
-                    )
-                }
-                item {
-                    CodeBlock(
-                        """
-                        api.other.add({
-                          section: "plugins",
-                          title: "Wi-Fi Tool",
-                          icon: "wifi",           // имя
-                          color: 0xFF4CAF50,      // зелёный
-                          screen: "main"
-                        });
-                        """.trimIndent(),
-                    )
-                }
-
-                item { SectionTitle("4. UI-компоненты") }
-                item {
-                    CodeBlock(
-                        """
-                        ui.scaffold({ topBar: { title, showBack, actions }, content, fab })
-                        ui.column / ui.row / ui.box / ui.lazyColumn
-                        ui.text(text, { style, color, maxLines })
-                        ui.button({ text, style, onClick, fillMaxWidth, enabled })
-                          // style: filled | outlined | text | tonal | material
-                        ui.iconButton / ui.textField / ui.switch / ui.slider / ui.chip
-                        ui.linearProgress / ui.circularProgress
-                        ui.spacer / ui.divider / ui.icon
-                        ui.materialCard({ contentPadding, segmentedIndex, segmentedCount, onClick }, children)
-                        ui.functionRow({ title, description, icon, iconTint, onClick })
-                        ui.segmentedList / ui.settingsRow / ui.logPanel / ui.alertDialog
-                        ui.webView
-                        """.trimIndent(),
-                    )
-                }
-
-                item { SectionTitle("5. Диалоги (api.dialog)") }
-                item {
-                    GuideHeader(
-                        accent = accent,
-                        title = "Модальные окна",
-                        body = "Императивный API: api.dialog.show / api.dialog.dismiss.\n" +
-                            "Не зависит от setState. Заголовок, текст и произвольный список кнопок.\n" +
-                            "Стиль кнопки: filled | tonal | outlined | text | destructive.\n\n" +
-                            "Альтернатива в дереве UI: ui.alertDialog({ show, title, message, buttons }).",
-                    )
-                }
-                item {
-                    CodeBlock(
-                        """
-                        // Рекомендуемый способ:
-                        api.dialog.show({
-                          title: "Подтверждение",
-                          message: "Удалить запись?",
-                          cancelable: true,
-                          buttons: [
-                            { text: "Удалить", style: "destructive", onClick: function () {
-                              api.toast("Удалено");
-                            }},
-                            { text: "Отмена", style: "text", onClick: function () {} }
-                          ]
-                        });
-
-                        // Короткий вариант (OK / Отмена):
-                        api.dialog.show({
-                          title: "Готово",
-                          text: "Операция завершена",
-                          confirmText: "OK",
-                          onConfirm: function () { api.toast("OK"); },
-                          dismissText: "Закрыть",
-                          onDismiss: function () {}
-                        });
-
-                        api.dialog.dismiss();
-
-                        // В UI-дереве:
-                        ui.alertDialog({
-                          show: state.dlg === true,
-                          title: "Заголовок",
-                          message: "Текст",
-                          buttons: [
-                            { text: "Да", style: "filled", onClick: function () {
-                              api.setState({ dlg: false });
-                            }},
-                            { text: "Нет", style: "text", onClick: function () {
-                              api.setState({ dlg: false });
-                            }}
-                          ]
-                        })
-                        """.trimIndent(),
-                    )
-                }
-
-                item { SectionTitle("6. WebView") }
-                item {
-                    VisualExample(
-                        accent = accent,
-                        icon = Icons.Default.Language,
-                        title = "WebView",
-                        description = "Встроенный браузерный виджет на экране плагина",
-                        code = """
-                            // По URL:
-                            ui.webView({
-                              url: "https://example.com",
-                              height: 360,          // dp, если не на весь экран
-                              fillMaxSize: false
-                            })
-
-                            // Или HTML-строка:
-                            ui.webView({
-                              html: "<html><body style='background:#111;color:#0f0'>" +
-                                    "<h3>Hello from plugin</h3></body></html>",
-                              height: 240
-                            })
-
-                            // Пример экрана:
-                            function screen_main(ui, api, state) {
-                              return ui.scaffold({
-                                topBar: { title: "Browser", showBack: true },
-                                content: ui.column({ padding: 12, spacing: 8, fillMaxSize: true }, [
-                                  ui.textField({
-                                    value: state.url || "https://example.com",
-                                    label: "URL",
-                                    onChange: function (v) { api.setState({ url: v }); }
-                                  }),
-                                  ui.button({ text: "Открыть", onClick: function () {
-                                    api.setState({ open: true });
-                                  }}),
-                                  (state.open
-                                    ? ui.webView({ url: state.url, fillMaxSize: true, height: 480 })
-                                    : ui.text("Введите URL", { color: "muted" }))
-                                ])
-                              });
-                            }
-                        """.trimIndent(),
-                    )
-                }
-                item {
-                    GuideHeader(
-                        accent = accent,
-                        title = "Замечания по WebView",
-                        body = "• В странице включён JavaScript.\n" +
-                            "• Это не полный браузер, без системной адресной строки.\n" +
-                            "• Локальный UI удобно отдавать через html.\n" +
-                            "• Для URL нужен доступ в сеть.",
-                    )
-                }
-
-                item { SectionTitle("7. Material-карточка на экране") }
-                item {
-                    MaterialCard(Modifier.fillMaxWidth(), accentColor = accent, contentPadding = 16.dp) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Заголовок", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Текст внутри MaterialCard Dolphy", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(0.7f))
-                            Button(onClick = {}) { Text("Кнопка") }
-                        }
-                    }
-                }
-                item {
-                    CodeBlock(
-                        """
-                        ui.materialCard({ contentPadding: 16 }, [
-                          ui.text("Заголовок", { style: "titleMedium" }),
-                          ui.text("Текст...", { style: "bodySmall", color: "muted" }),
-                          ui.button({ text: "Кнопка", onClick: function () {} })
-                        ])
-                        """.trimIndent(),
-                    )
-                }
-
-                item { SectionTitle("8. Device / Android API (host)") }
-                item {
-                    GuideHeader(
-                        accent = accent,
-                        title = "Покрытие Android API приложения",
-                        body = "Плагины получают host-обёртки всех системных API, которые использует Dolphy: " +
-                            "Wi-Fi, BLE/BT, IR, NFC, сеть, USB, location, sensors, audio, clipboard, " +
-                            "vibrator, notifications, intents, файлы, root/shizuku, package features. " +
-                            "Права = права приложения. Compose/UI-фреймворк не пробрасывается: UI через ui.*.",
-                    )
-                }
-                item {
-                    CodeBlock(
-                        """
-                        // Core
-                        api.setState / api.getState / api.toast / api.log / api.navigate
-                        api.dialog.show / dismiss
-                        api.prefs.get / set
-                        api.pluginId / api.pluginName
-                        api.app.open("other/nfc_tools")  // встроенные экраны Dolphy
-                        api.app.packageName
-
-                        // Wi-Fi
-                        api.wifi.isEnabled / startScan([force]) / scan(cb|opts)
-                        api.wifi.getScanResults([max, minRssi]) / connectionInfo
-                        api.wifi.openSettings / disconnect / reconnect
-                        api.wifi.addSuggestion(ssid, passphrase?)  // API 29+
-
-                        // BLE
-                        api.ble.isEnabled / startScan(cb|opts) / stopScan
-                        api.ble.advertise({ manufacturerId, payloadHex, connectable })
-                        api.ble.stopAdvertise
-                        api.ble.connect(addr, onEvent) / disconnect(addr)
-                        api.ble.write(addr, serviceUuid, charUuid, hex)
-                        api.ble.read(addr, serviceUuid, charUuid)
-
-                        // Classic Bluetooth
-                        api.bt.isEnabled / name / address / bondedDevices
-                        api.bt.startDiscovery(cb) / stopDiscovery / openSettings
-
-                        // NFC / IR
-                        api.nfc.isAvailable / isEnabled / openSettings / openTools
-                        api.ir.hasEmitter / carrierFrequencies / status
-                        api.ir.transmit(freqHz, [mark,space,...])  // ConsumerIr
-                        api.ir.toggleStorm / toggleJammer / openRemotes
-
-                        // Network
-                        api.net.active / detail / interfaces
-                        api.net.http(method, url, body, headers, cb)
-                        api.net.tcpReachable(host, port, timeout, cb)
-                        api.net.nsdDiscover(type, cb) / nsdStop
-
-                        // Shell
-                        api.root.available / exec(cmd, cb)
-                        api.shizuku.available / hasPermission / requestPermission / exec
-                        api.shell.exec(cmd, cb)  // Shizuku -> root
-
-                        // Platform
-                        api.clipboard.get / set(text)
-                        api.vibrator.vibrate(ms) / pattern([..], repeat) / cancel
-                        api.notify.show(id, title, text) / cancel(id)
-                        api.intent.openUrl / shareText / openSettings(kind) / start / dial
-                        api.files.list / read / write / delete / exists / readBase64 / writeBase64
-                        api.usb.devices
-                        api.location.isEnabled / last / openSettings
-                        api.sensors.list / start(type, cb) / stop(id) / stopAll
-                        api.audio.playUrl / playFile / stop / tone(type, ms)
-                        api.pm.hasPermission / hasFeature / features
-                        api.device.info / battery / features
-                        """.trimIndent(),
-                    )
-                }
-
-                item { SectionTitle("9. Пример: BLE") }
-                item {
-                    VisualExample(
-                        accent = accent,
-                        icon = Icons.Default.Bluetooth,
-                        title = "BLE Scanner",
-                        description = "section: bluetooth + scan",
-                        code = """
-                            api.other.add({
-                              section: "bluetooth",
-                              title: "BLE Scanner",
-                              icon: "bluetooth_searching",
-                              screen: "main"
-                            });
-
-                            api.ble.startScan(function (d) {
-                              var list = (api.getState().devices) || [];
-                              list = list.concat([d]); // d.name, d.address, d.rssi
-                              api.setState({ devices: list });
-                            });
-                        """.trimIndent(),
-                    )
-                }
-
-                item { SectionTitle("10. Root и Shizuku") }
-                item {
-                    GuideHeader(
-                        accent = accent,
-                        title = "Системный shell",
-                        body = "При запуске Dolphy запрашивает Shizuku (если сервис запущен) и root (su -c id, диалог Magisk).\n\n" +
-                            "В плагине: api.root, api.shizuku, api.shell.",
-                    )
-                }
-                item {
-                    VisualExample(
-                        accent = accent,
-                        icon = Icons.Default.Security,
-                        title = "Root",
-                        description = "uid 0, Magisk / SuperSU",
-                        code = """
-                            if (!api.root.available()) {
-                              api.toast("Root недоступен");
-                              return;
-                            }
-                            api.root.exec("id", function (r) {
-                              // r.code, r.out, r.err
-                              api.setState({ log: r.out || r.err || "" });
-                            });
-                        """.trimIndent(),
-                    )
-                }
-                item {
-                    VisualExample(
-                        accent = accent,
-                        icon = Icons.Default.Terminal,
-                        title = "Shizuku",
-                        description = "ADB shell без root",
-                        code = """
-                            if (!api.shizuku.available()) {
-                              api.toast("Запустите Shizuku");
-                              return;
-                            }
-                            if (!api.shizuku.hasPermission()) {
-                              api.shizuku.requestPermission();
-                              return;
-                            }
-                            api.shizuku.exec("cmd wifi status", function (r) {
-                              api.setState({ log: r.out || r.err || "" });
-                            });
-                        """.trimIndent(),
-                    )
-                }
-                item {
-                    VisualExample(
-                        accent = accent,
-                        icon = Icons.Default.Extension,
-                        title = "api.shell",
-                        description = "Сначала Shizuku, иначе root",
-                        code = """
-                            api.shell.exec("getprop ro.product.model", function (r) {
-                              if (r.via === "none" || r.code === -1) {
-                                api.toast("Нужен Shizuku или root");
-                                return;
-                              }
-                              api.toast(r.out);
-                            });
-                        """.trimIndent(),
-                    )
-                }
-                item {
-                    GuideHeader(
-                        accent = accent,
-                        title = "Безопасность",
-                        body = "root/shizuku.exec работают с правами приложения. Ставь только свои или проверенные .js. " +
-                            "Выключатель на экране Плагины отключает плагин и его карточки.",
-                    )
-                }
-
-                item { SectionTitle("11. State, lifecycle, советы") }
-                item {
-                    CodeBlock(
-                        """
-                        // Перерисовка только через setState (debounce ~120ms):
-                        api.setState({ count: (state.count || 0) + 1 });
-
-                        // BLE: копите устройства, setState пакетом (не на каждый пакет OS)
-                        api.ble.startScan(function (d) {
-                          var list = state.devices || [];
-                          // d.name, d.address, d.rssi
-                          if (!list.some(function (x) { return x.address === d.address; })) {
-                            list = list.concat([d]).slice(-60);
-                            api.setState({ devices: list });
-                          }
-                        });
-
-                        // Wi-Fi: список через lazyColumn
-                        api.wifi.scan({ maxResults: 30, callback: function (arr) {
-                          api.setState({ aps: arr });
-                        }});
-
-                        // Несколько экранов:
-                        function screen_main(...) { ... }
-                        function screen_settings(...) { ... }
-                        api.navigate("settings");
-
-                        // Остановка BLE при выгрузке:
-                        function onUnload(api) {
-                          try { api.ble.stopScan(); } catch (e) {}
-                        }
-                        """.trimIndent(),
-                    )
-                }
-                item {
-                    GuideHeader(
-                        accent = accent,
-                        title = "Чеклист",
-                        body = "• Уникальный id в @plugin\n" +
-                            "• return ui.scaffold({ topBar, content })\n" +
-                            "• section: infrared | bluetooth | other | plugins | своя группа\n" +
-                            "• icon: имя из списка выше\n" +
-                            "• Диалоги: api.dialog.show({ title, message, buttons })\n" +
-                            "• WebView: ui.webView({ url }) или ui.webView({ html })\n" +
-                            "• Списки: ui.lazyColumn для scan-результатов\n" +
-                            "• Shell: api.root / api.shizuku / api.shell\n" +
-                            "• Отключение сохраняется, удаление снимает плагин до нового импорта",
-                    )
-                }
+                    """.trimIndent(),
+                )
+            }
+            item {
+                GuideCard(
+                    icon = Icons.Default.Security,
+                    title = stringResource(R.string.pabout_title_trusted),
+                    body = stringResource(R.string.pabout_body_trusted),
+                    accent = accent,
+                )
             }
         }
     }
@@ -553,19 +207,19 @@ fun PluginAboutScreen(navController: NavController) {
 private fun SectionTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = Color.White.copy(0.65f),
+        style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+        modifier = Modifier.padding(top = 8.dp, start = 4.dp),
     )
 }
 
 @Composable
-private fun GuideHeader(accent: Color, title: String, body: String) {
+private fun GuideCard(icon: ImageVector, title: String, body: String, accent: Color) {
     MaterialCard(Modifier.fillMaxWidth(), accentColor = accent, contentPadding = 16.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(icon, null, tint = accent)
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(0.75f))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -574,41 +228,15 @@ private fun GuideHeader(accent: Color, title: String, body: String) {
 private fun CodeBlock(code: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color.Black.copy(0.4f),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         Text(
             text = code,
-            modifier = Modifier.padding(12.dp),
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            color = Color(0xFFB2FF59),
+            modifier = Modifier.padding(16.dp).horizontalScroll(rememberScrollState()),
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurface,
         )
-    }
-}
-
-@Composable
-private fun VisualExample(
-    accent: Color,
-    icon: ImageVector,
-    title: String,
-    description: String,
-    code: String,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MaterialCard(Modifier.fillMaxWidth(), accentColor = accent, contentPadding = 0.dp) {
-            Row(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(icon, null, tint = accent)
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(description, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(0.6f))
-                }
-            }
-        }
-        Text("API:", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(0.5f))
-        CodeBlock(code)
     }
 }

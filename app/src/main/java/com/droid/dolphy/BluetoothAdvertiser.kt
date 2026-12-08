@@ -10,11 +10,13 @@ import android.bluetooth.le.AdvertisingSetParameters
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresPermission
+import com.droid.dolphy.plugin.PluginBluetoothHooks
+import org.json.JSONObject
 
 class BluetoothAdvertiser {
 
     private val bluetoothAdapter = BluetoothHelper.bluetoothAdapter
-    private val advertiser get() = bluetoothAdapter?.bluetoothLeAdvertiser
+    private val advertiser get() = try { bluetoothAdapter?.bluetoothLeAdvertiser } catch (_: SecurityException) { null }
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
@@ -30,22 +32,30 @@ class BluetoothAdvertiser {
     private var legacyCallbackActive: Boolean = false
     private var extendedCallbackActive: Boolean = false
 
-    @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
     fun advertise(
         advertiseData: AdvertiseData,
-        scanResponse: AdvertiseData? = null
+        scanResponse: AdvertiseData? = null,
+        forceLegacy: Boolean = false,
+        connectable: Boolean = false
     ) {
-        if (Helper.canUseExtendedAdvertising()) {
+        val pluginDecision = PluginBluetoothHooks.interceptAdvertising(
+            advertiseData,
+            scanResponse,
+            JSONObject().put("source", "ble_spam"),
+        )
+        if (pluginDecision.skipNative) return
+        val effectiveData = pluginDecision.advertiseData
+        val effectiveScanResponse = pluginDecision.scanResponse
+        if (!forceLegacy && Helper.canUseExtendedAdvertising()) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                advertiseExtended(advertiseData)
+                advertiseExtended(effectiveData, connectable)
                 return
             }
         }
-        advertiseLegacy(advertiseData, scanResponse)
+        advertiseLegacy(effectiveData, effectiveScanResponse, connectable)
     }
 
-    @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
-    private fun advertiseLegacy(advertiseData: AdvertiseData, scanResponse: AdvertiseData?) {
+    private fun advertiseLegacy(advertiseData: AdvertiseData, scanResponse: AdvertiseData?, connectable: Boolean = false) {
         val adv = advertiser ?: run {
             Helper.log("BluetoothLeAdvertiser is null")
             return
@@ -53,7 +63,7 @@ class BluetoothAdvertiser {
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-            .setConnectable(false)
+            .setConnectable(connectable)
             .setTimeout(0)
             .build()
         try {
@@ -67,8 +77,7 @@ class BluetoothAdvertiser {
     }
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
-    @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
-    private fun advertiseExtended(advertiseData: AdvertiseData) {
+    private fun advertiseExtended(advertiseData: AdvertiseData, connectable: Boolean = false) {
         val adv = advertiser ?: run {
             Helper.log("BluetoothLeAdvertiser is null (extended)")
             return
@@ -78,7 +87,7 @@ class BluetoothAdvertiser {
             .setLegacyMode(false)
             .setInterval(AdvertisingSetParameters.INTERVAL_MIN)
             .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
-            .setConnectable(false)
+            .setConnectable(connectable)
             .setScannable(false)
             .setPrimaryPhy(BluetoothDevice.PHY_LE_1M)
             .setSecondaryPhy(BluetoothDevice.PHY_LE_1M)
@@ -115,13 +124,20 @@ class BluetoothAdvertiser {
         }
     }
 
-    @RequiresPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
     fun stopAdvertising() {
+        val pluginDecision = PluginBluetoothHooks.action("bluetooth.advertising.stop", JSONObject().put("source", "ble_spam"))
+        if (pluginDecision.cancelled) return
+        if (pluginDecision.handled) {
+            extendedCallbackActive = false
+            extCallback = null
+            legacyCallbackActive = false
+            return
+        }
         if (extendedCallbackActive) {
             extCallback?.let {
                 try {
                     val adv = advertiser
-                    adv?.stopAdvertisingSet(it)
+                    try { adv?.stopAdvertisingSet(it) } catch (error: SecurityException) { Log.w("BLESpam", "Advertising permission revoked", error) }
 
 
                     Helper.log("Extended advertising stopped")
@@ -134,7 +150,7 @@ class BluetoothAdvertiser {
         }
         if (legacyCallbackActive) {
             try {
-                advertiser?.stopAdvertising(advertiseCallback)
+                try { advertiser?.stopAdvertising(advertiseCallback) } catch (error: SecurityException) { Log.w("BLESpam", "Advertising permission revoked", error) }
                 Helper.log("Legacy advertising stopped")
             } catch (e: Exception) {
                 Log.e("BLESpam", "Error stopping legacy advertising: ${e.message}")

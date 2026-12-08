@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,61 +50,6 @@ class NfcViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private val _writeOutcome = MutableStateFlow<NfcWriteOutcome>(NfcWriteOutcome.Idle)
     val writeOutcome: StateFlow<NfcWriteOutcome> = _writeOutcome.asStateFlow()
-
-
-    private val _masterKeyRunning = MutableStateFlow(false)
-    val masterKeyRunning = _masterKeyRunning.asStateFlow()
-
-    private val _masterKeyLogs = MutableStateFlow<List<String>>(emptyList())
-    val masterKeyLogs = _masterKeyLogs.asStateFlow()
-
-    private val _currentKey = MutableStateFlow("")
-    val currentKey = _currentKey.asStateFlow()
-
-    private var masterKeyJob: kotlinx.coroutines.Job? = null
-
-    fun startMasterKey() {
-        if (_masterKeyRunning.value) return
-        _masterKeyRunning.value = true
-        _masterKeyLogs.value = emptyList()
-        masterKeyJob = viewModelScope.launch {
-            val protocols = listOf("Mifare Classic", "Mifare Ultralight", "ISO 14443-4 (Type A)", "ISO 14443-4 (Type B)", "FeliCa", "ISO 15693")
-            val commonKeys = listOf("FFFFFFFFFFFF", "000000000000", "A0A1A2A3A4A5", "B0B1B2B3B4B5", "4D3A99C351DD", "1A2B3C4D5E6F")
-
-            addMasterKeyLog("Initializing Master Key protocol...")
-            delay(1000)
-
-            while (_masterKeyRunning.value) {
-                val proto = protocols.random()
-                addMasterKeyLog("Testing protocol: $proto")
-                delay(800)
-
-                repeat(3) {
-                    val key = commonKeys.random()
-                    _currentKey.value = key
-                    addMasterKeyLog("Trying key: $key")
-                    delay(600)
-                }
-
-                addMasterKeyLog("No response, switching protocol...")
-                delay(1200)
-            }
-        }
-    }
-
-    fun stopMasterKey() {
-        _masterKeyRunning.value = false
-        _currentKey.value = ""
-        masterKeyJob?.cancel()
-        addMasterKeyLog("Master Key stopped.")
-    }
-
-    private fun addMasterKeyLog(msg: String) {
-        val currentList = _masterKeyLogs.value.toMutableList()
-        currentList.add(0, "[${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}] $msg")
-        if (currentList.size > 50) currentList.removeAt(currentList.size - 1)
-        _masterKeyLogs.value = currentList
-    }
 
 
     private var lastWriteForRetry: NdefMessage? = null
@@ -145,6 +89,14 @@ class NfcViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun handleNfcIntent(intent: Intent) {
+        if (intent.action !in setOf(NfcAdapter.ACTION_TAG_DISCOVERED, NfcAdapter.ACTION_TECH_DISCOVERED, NfcAdapter.ACTION_NDEF_DISCOVERED)) return
+        extractTag(intent)?.let { tag ->
+            try {
+                com.droid.dolphy.plugin.PluginManager.dispatchNfcTag(tag)
+            } catch (t: Throwable) {
+                android.util.Log.w("NfcViewModel", "plugin NFC dispatch", t)
+            }
+        }
         viewModelScope.launch {
             if (tryProcessWriterIntent(intent)) return@launch
             ingestReadIntent(intent)

@@ -12,13 +12,6 @@ enum class DeviceType {
     DUAL_MODE
 }
 
-enum class VulnerabilityType {
-    FAST_PAIR_KBP,
-    WHISPER_PAIR,
-    STANDARD_PAIRING,
-    NONE
-}
-
 data class GattServiceInfo(
     val uuid: String,
     val name: String,
@@ -42,11 +35,12 @@ data class NrfDevice(
     val manufacturerData: ByteArray? = null,
     val serviceUuids: List<String> = emptyList(),
     val deviceClass: Int? = null,
-    val isVulnerable: Boolean = false,
-    val vulnerabilityType: VulnerabilityType? = null,
+    val isProfiling: Boolean = false,
     val lastSeen: Long = System.currentTimeMillis(),
     val scanCount: Int = 1,
     val manufacturerName: String? = null,
+    val vendor: String? = null,
+    val isConnectable: Boolean? = null,
     val deviceTypeClass: String? = null,
     val gattServices: List<GattServiceInfo> = emptyList(),
     val batteryLevel: Int? = null,
@@ -81,6 +75,7 @@ fun getManufacturerName(manufacturerId: Int): String? = when (manufacturerId) {
     0x0006 -> "Microsoft"
     0x038F -> "Xiaomi"
     0x0157 -> "Xiaomi"
+    0x0837 -> "Vivo"
     0xfe2c -> "Google"
     0x0059 -> "Sony"
     0x0105 -> "JBL"
@@ -100,12 +95,13 @@ fun classifyDeviceType(
     val isFastPair = serviceUuids.contains("0000fe2c-0000-1000-8000-00805f9b34fb")
     val isBeacon = manufacturerId == 0x004C || manufacturerId == 0x0075 || manufacturerId == 0x0006
 
+    val bluetoothType = try { bluetoothDevice?.type } catch (_: SecurityException) { null }
     return when {
         isFastPair -> DeviceType.FAST_PAIR
         isBeacon -> DeviceType.BEACON
-        bluetoothDevice?.type == BluetoothDevice.DEVICE_TYPE_DUAL -> DeviceType.DUAL_MODE
-        bluetoothDevice?.type == BluetoothDevice.DEVICE_TYPE_LE -> DeviceType.BLE_DEVICE
-        bluetoothDevice?.type == BluetoothDevice.DEVICE_TYPE_CLASSIC -> DeviceType.CLASSIC_DEVICE
+        bluetoothType == BluetoothDevice.DEVICE_TYPE_DUAL -> DeviceType.DUAL_MODE
+        bluetoothType == BluetoothDevice.DEVICE_TYPE_LE -> DeviceType.BLE_DEVICE
+        bluetoothType == BluetoothDevice.DEVICE_TYPE_CLASSIC -> DeviceType.CLASSIC_DEVICE
         else -> DeviceType.BLE_DEVICE
     }
 }
@@ -152,6 +148,8 @@ fun getServiceName(uuid: String): String = when (uuid.lowercase()) {
     "0000111e-0000-1000-8000-00805f9b34fb" -> "Hands-Free"
     "0000111f-0000-1000-8000-00805f9b34fb" -> "Hands-Free Audio Gateway"
     "0000fe2c-0000-1000-8000-00805f9b34fb" -> "Google Fast Pair"
+    "00008486-0000-1000-8000-00805f9b34fb" -> "Vivo TWS"
+    "00000837-0000-1000-8000-00805f9b34fb" -> "Vivo"
     "00001800-0000-1000-8000-00805f9b34fb" -> "Generic Access"
     "00001801-0000-1000-8000-00805f9b34fb" -> "Generic Attribute"
     "0000180d-0000-1000-8000-00805f9b34fb" -> "Heart Rate"

@@ -1,5 +1,7 @@
 package com.droid.dolphy.hid
 
+import com.droid.dolphy.DolphyIconButton
+
 import android.annotation.SuppressLint
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Square
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.CameraAlt
@@ -66,7 +69,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -107,6 +110,7 @@ import com.droid.dolphy.trackBadHidRun
 private enum class PcSection(@StringRes val titleRes: Int, val icon: ImageVector) {
     Mouse(R.string.hid_pc_mouse, Icons.Default.Mouse),
     Keyboard(R.string.hid_pc_keyboard, Icons.Default.Keyboard),
+    Controls(R.string.hid_pc_controls, Icons.Default.Tune),
     BadHid(R.string.hid_pc_bad_hid, Icons.Default.Terminal),
 }
 
@@ -233,7 +237,7 @@ fun PcHidWorkspaceScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 PcSection.entries.forEach { item ->
-                    Button(
+                    com.droid.dolphy.AccentButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             section = item
@@ -265,15 +269,15 @@ fun PcHidWorkspaceScreen(
     ) {
         Scaffold(
             topBar = {
-                TopAppBar(
+                CenterAlignedTopAppBar(
                     title = { Text(stringResource(R.string.hid_pc_keyboard) + ": " + stringResource(section.titleRes)) },
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        DolphyIconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                         }
                     },
                     actions = {
-                        IconButton(onClick = {
+                        DolphyIconButton(onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             scope.launch { drawerState.open() }
                         }) {
@@ -312,6 +316,7 @@ fun PcHidWorkspaceScreen(
                         sensitivityScroll = sensitivityScroll
                     )
                     PcSection.Keyboard -> PcKeyboardSection(hidConnection, capsLock)
+                    PcSection.Controls -> PcConsumerControlsSection(hidConnection)
                     PcSection.BadHid -> BadHidSection(
                         scripts = scripts,
                         editMode = badHidEditMode,
@@ -668,7 +673,7 @@ private fun PcMouseSection(
                 icon = Icons.AutoMirrored.Filled.VolumeOff,
                 contentDescription = stringResource(R.string.hid_mute),
                 onClick = {
-                    scope.launch { sendMediaTap(hidConnection, "POWER") }
+                    scope.launch { sendMediaTap(hidConnection, "VOLUMEMUTE") }
                 }
             )
             PcIconControlButton(
@@ -721,7 +726,7 @@ private fun PcIconControlButton(
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    Button(
+    com.droid.dolphy.AccentButton(
         onClick = onClick,
         modifier = modifier.height(64.dp),
         shape = RoundedCornerShape(20.dp),
@@ -754,8 +759,6 @@ private fun PcKeyboardSection(hidConnection: Connection, capsLock: Boolean) {
             ) {
                 Column(
                     modifier = Modifier
-
-
                         .requiredWidth(keyboardLong)
                         .requiredHeight(keyboardShort)
                         .graphicsLayer {
@@ -828,7 +831,7 @@ private fun BadHidSection(
                 )
                 Spacer(Modifier.width(8.dp))
                 if (editMode && selectedScriptIds.isNotEmpty()) {
-                    IconButton(onClick = onDeleteSelected) {
+                    DolphyIconButton(onClick = onDeleteSelected) {
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = stringResource(R.string.hid_delete_selected),
@@ -836,7 +839,7 @@ private fun BadHidSection(
                         )
                     }
                 }
-                IconButton(onClick = onToggleEditMode) {
+                DolphyIconButton(onClick = onToggleEditMode) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = if (editMode) stringResource(R.string.hid_clear_selection) else stringResource(R.string.hid_select_scripts)
@@ -879,7 +882,7 @@ private fun BadHidSection(
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Default.Language, null) }
             )
-            Button(
+            com.droid.dolphy.AccentButton(
                 onClick = onOpenUrl,
                 enabled = targetUrl.isNotBlank(),
                 modifier = Modifier.height(56.dp)
@@ -902,7 +905,7 @@ private fun BadHidSection(
                 label = { Text(stringResource(R.string.hid_notepad_label)) },
                 singleLine = true
             )
-            Button(
+            com.droid.dolphy.AccentButton(
                 onClick = onSendToNotepad,
                 enabled = noteText.isNotBlank(),
                 modifier = Modifier.height(56.dp),
@@ -1226,3 +1229,4 @@ private fun loadPersistedScripts(prefs: android.content.SharedPreferences): List
         }
     }.getOrDefault(emptyList())
 }
+

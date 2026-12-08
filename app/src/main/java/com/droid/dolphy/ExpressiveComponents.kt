@@ -42,9 +42,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
@@ -58,33 +60,29 @@ fun DolphySwitch(
 ) {
     val haptic = LocalHapticFeedback.current
     val onToggle: (Boolean) -> Unit = { checkedNow ->
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onCheckedChange(checkedNow)
+        if (enabled) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onCheckedChange(checkedNow)
+        }
     }
-    if (LocalExpressiveEnabled.current) {
-        ExpressiveSwitch(
-            checked = checked,
-            onCheckedChange = onToggle,
-            modifier = modifier,
-            enabled = enabled
-        )
-    } else {
-        Switch(
-            checked = checked,
-            onCheckedChange = onToggle,
-            modifier = modifier,
-            enabled = enabled,
-            colors = colors,
-            interactionSource = interactionSource,
-            thumbContent = {
+
+    Switch(
+        checked = checked,
+        onCheckedChange = onToggle,
+        modifier = modifier,
+        enabled = enabled,
+        colors = colors,
+        interactionSource = interactionSource,
+        thumbContent = {
+            if (checked) {
                 Icon(
-                    imageVector = if (checked) Icons.Default.Check else Icons.Default.Close,
+                    imageVector = Icons.Default.Check,
                     contentDescription = null,
                     modifier = Modifier.size(12.dp)
                 )
             }
-        )
-    }
+        }
+    )
 }
 
 @Composable
@@ -99,29 +97,17 @@ fun DolphySlider(
     colors: androidx.compose.material3.SliderColors = SliderDefaults.colors(),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
-    if (LocalExpressiveEnabled.current) {
-        ExpressiveSlider(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = modifier,
-            enabled = enabled,
-            valueRange = valueRange,
-            steps = steps,
-            onValueChangeFinished = onValueChangeFinished
-        )
-    } else {
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = modifier,
-            enabled = enabled,
-            valueRange = valueRange,
-            steps = steps,
-            onValueChangeFinished = onValueChangeFinished,
-            colors = colors,
-            interactionSource = interactionSource
-        )
-    }
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        enabled = enabled,
+        valueRange = valueRange,
+        steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
+        colors = colors,
+        interactionSource = interactionSource
+    )
 }
 
 @Composable
@@ -200,7 +186,7 @@ private fun ExpressiveSlider(
     steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
-    BoxWithConstraints(modifier = modifier) {
+    Box(modifier = modifier) {
         val colorScheme = MaterialTheme.colorScheme
         val phase = rememberInfiniteTransition(label = "wave").animateFloat(
             initialValue = 0f,
@@ -229,7 +215,7 @@ private fun ExpressiveSlider(
             val step = 6f
             var x = 0f
             while (x <= w) {
-            val y = h + (sin((x / w) * 2f * PI.toFloat() + phase.value).toFloat() * ampPx)
+                val y = h + (sin((x / w) * 2f * PI.toFloat() + phase.value).toFloat() * ampPx)
                 if (x == 0f) pathInactive.moveTo(x, y) else pathInactive.lineTo(x, y)
                 if (x <= activeW) {
                     if (x == 0f) pathActive.moveTo(x, y) else pathActive.lineTo(x, y)

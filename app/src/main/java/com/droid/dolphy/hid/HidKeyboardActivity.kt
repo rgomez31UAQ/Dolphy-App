@@ -1,6 +1,8 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 package com.droid.dolphy.hid
 
+import com.droid.dolphy.DolphyIconButton
+
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
@@ -34,12 +36,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -47,6 +51,7 @@ import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DevicesOther
 import androidx.compose.material.icons.filled.Headset
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.Refresh
@@ -64,7 +69,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,13 +87,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.CompositionLocalProvider
 import com.droid.dolphy.AppLocale
+import com.droid.dolphy.BlurHeaderBox
 import com.droid.dolphy.DolphyCircularProgressIndicator
 import com.droid.dolphy.DolphyTheme
+import com.droid.dolphy.LocalExpressiveEnabled
+import com.droid.dolphy.LocalLiquidGlassBackdrop
+import com.droid.dolphy.LocalLiquidGlassButtons
+import com.droid.dolphy.LocalLiquidGlassEnabled
+import com.droid.dolphy.LocalLiquidGlassNav
+import com.droid.dolphy.LocalLiquidGlassTopBars
 import com.droid.dolphy.R
-import com.droid.dolphy.SectionTopBar
 import androidx.core.app.ActivityCompat
 import androidx.core.view.WindowCompat
+import com.kyant.backdrop.backdrops.emptyBackdrop
 
 class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
 
@@ -151,6 +163,7 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
     private val settingsPrefs by lazy { getSharedPreferences("DolphyPrefs", Context.MODE_PRIVATE) }
     private val showReconnectBanner = mutableStateOf(false)
     private val showLongConnectingDialog = mutableStateOf(false)
+    private val showBlueDuckyInfoDialog = mutableStateOf(false)
     private var originalBtName: String? = null
     private var lastConnectingToastAtMs = 0L
 
@@ -237,8 +250,8 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
@@ -261,16 +274,11 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
         })
-        bindKeyboardService()
 
-        if (!adapter.isEnabled) {
-            val launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-            launcher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-        }
 
         val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
             if (grants.values.all { it }) {
-                keyboardService?.initialize(); loadPairedDevices(adapter); startDiscovery(adapter)
+                bindKeyboardService(); if (adapter.isEnabled) { loadPairedDevices(adapter); startDiscovery(adapter) }
             }
         }
 
@@ -281,15 +289,17 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
         }
         val missing = required.filter { ActivityCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) permLauncher.launch(missing.toTypedArray()) else {
-            keyboardService?.initialize(); loadPairedDevices(adapter); startDiscovery(adapter)
+            bindKeyboardService(); if (adapter.isEnabled) { loadPairedDevices(adapter); startDiscovery(adapter) }
         }
 
         val accentColor = Color(settingsPrefs.getInt("accent_color", 0xFFFF9800.toInt()))
         val isAdaptiveColor = settingsPrefs.getBoolean("is_adaptive_color", true)
         val flipperFontEnabled = settingsPrefs.getBoolean("flipper_font_enabled", true)
         val flipperFontScale = settingsPrefs.getFloat("flipper_font_scale", 1.08f)
-        val animatedBackgroundEnabled = settingsPrefs.getBoolean("animated_background_enabled", false)
-        val expressiveEnabled = settingsPrefs.getBoolean("md3_expressive", false)
+        val uiScale = settingsPrefs.getFloat("ui_scale", 1f).coerceIn(0.8f, 1.2f)
+        val performanceModeEnabled = settingsPrefs.getBoolean("performance_mode_enabled", false)
+        val animatedBackgroundEnabled = settingsPrefs.getBoolean("animated_background_enabled", false) && !performanceModeEnabled
+        val expressiveEnabled = settingsPrefs.getBoolean("md3_expressive", false) && !performanceModeEnabled
         val themeMode = settingsPrefs.getInt("theme_mode", 0)
         val isDarkTheme = when (themeMode) {
             1 -> true
@@ -303,15 +313,32 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
 
             val accentColor = Color(accentColorInt)
 
+            val liquidGlassEnabled = false
+            val liquidButtons = remember { settingsPrefs.getBoolean("liquid_glass_buttons", true) }
+            val liquidTopBars = remember { settingsPrefs.getBoolean("liquid_glass_topbars", true) }
+            val liquidNav = remember { settingsPrefs.getBoolean("liquid_glass_nav", true) }
+            val controlsBackdrop = remember(liquidGlassEnabled) {
+                if (liquidGlassEnabled) emptyBackdrop() else null
+            }
+
             DolphyTheme(
                 darkTheme = isDarkTheme,
                 accentColor = accentColor,
                 isAdaptiveColor = isAdaptiveColor,
                 useFlipperFont = flipperFontEnabled,
                 flipperFontScale = flipperFontScale,
+                uiScale = uiScale,
                 animatedBackgroundEnabled = animatedBackgroundEnabled,
                 expressiveEnabled = expressiveEnabled
             ) {
+                CompositionLocalProvider(
+                    LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                    LocalLiquidGlassButtons provides liquidButtons,
+                    LocalLiquidGlassTopBars provides liquidTopBars,
+                    LocalLiquidGlassNav provides liquidNav,
+                    LocalLiquidGlassBackdrop provides controlsBackdrop,
+                    LocalExpressiveEnabled provides expressiveEnabled,
+                ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val status = hidStatus.value
                     val showKeyboard = showKeyboardScreen.value
@@ -337,23 +364,23 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
                                     PcHidWorkspaceScreen(activeConn, capsLockState.value, onBack = { disconnectAndExitToOther() })
                                 }
                             } else {
-                                Scaffold(
-                                    topBar = {
-                                        SectionTopBar(
-                                            title = stringResource(if (controlScreenMode.value == ControlScreenMode.BadHid) R.string.hid_bad_hid_mode else R.string.hid_title),
-                                            onBack = {
-                                                if (controlScreenMode.value == ControlScreenMode.BadHid) {
-                                                    controlScreenMode.value = ControlScreenMode.Mobile
-                                                } else {
-                                                    disconnectAndExitToOther()
-                                                }
-                                            },
-                                            transparent = true
-                                        )
+                                BlurHeaderBox(
+                                    title = stringResource(if (controlScreenMode.value == ControlScreenMode.BadHid) R.string.hid_bad_hid_mode else R.string.hid_title),
+                                    onBack = {
+                                        if (controlScreenMode.value == ControlScreenMode.BadHid) {
+                                            controlScreenMode.value = ControlScreenMode.Mobile
+                                        } else {
+                                            disconnectAndExitToOther()
+                                        }
                                     },
-                                    modifier = Modifier.fillMaxSize()
-                                ) { pv ->
-                                    Box(Modifier.fillMaxSize().padding(pv)) {
+                                    accentColor = accentColor,
+                                ) { headerPadding ->
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .navigationBarsPadding()
+                                            .padding(top = headerPadding)
+                                    ) {
                                         HidMainScreen(
                                             activeConn,
                                             capsLockState.value,
@@ -367,18 +394,17 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
                                 }
                             }
                         } else {
-                            Scaffold(
-                                topBar = {
-                                    SectionTopBar(
-                                        title = stringResource(R.string.hid_title),
-                                            onBack = { disconnectAndExitToOther() },
-                                        transparent = true
-                                    )
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            ) { pv ->
+                            BlurHeaderBox(
+                                title = stringResource(R.string.hid_title),
+                                onBack = { disconnectAndExitToOther() },
+                                accentColor = accentColor,
+                            ) { headerPadding ->
                                 Column(
-                                    modifier = Modifier.fillMaxSize().padding(pv).padding(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .navigationBarsPadding()
+                                        .padding(top = headerPadding)
+                                        .padding(16.dp),
                                     verticalArrangement = Arrangement.Center,
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
@@ -392,24 +418,23 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
                         return@Surface
                     }
 
-                    Scaffold(
-                        topBar = {
-                            SectionTopBar(
-                                title = stringResource(R.string.hid_title),
-                                onBack = { finish() },
-                                transparent = true,
-                                actions = {
-                                    IconButton(onClick = { startDiscovery(adapter) }) {
-                                        if (scanning) DolphyCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                        else Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.hid_scan))
-                                    }
-                                }
-                            )
+                    BlurHeaderBox(
+                        title = stringResource(R.string.hid_title),
+                        onBack = { finish() },
+                        accentColor = accentColor,
+                        actions = {
+                            DolphyIconButton(onClick = { startDiscovery(adapter) }) {
+                                if (scanning) DolphyCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.hid_scan))
+                            }
                         },
-                        modifier = Modifier.fillMaxSize()
-                    ) { pv ->
+                    ) { headerPadding ->
                         Column(
-                            modifier = Modifier.fillMaxSize().padding(pv).padding(16.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding()
+                                .padding(top = headerPadding)
+                                .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             val (statusText, statusColor) = when (status) {
@@ -486,9 +511,9 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
                                 }
                             }
 
-                            Button(
+                            com.droid.dolphy.AccentButton(
                                 onClick = {
-                                    val addr = selectedAddress ?: return@Button
+                                    val addr = selectedAddress ?: return@AccentButton
                                     val isPaired = selectedDevice?.paired == true
                                     stopDiscoveryIfRunning()
                                     saveLastTarget(addr, selectedName ?: addr, selectedKind)
@@ -518,7 +543,78 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) { Text(stringResource(R.string.hid_connect)) }
+
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                com.droid.dolphy.AccentButton(
+                                    onClick = {
+                                        val addr = selectedAddress ?: return@AccentButton
+                                        stopDiscoveryIfRunning()
+                                        saveLastTarget(addr, selectedName ?: addr, selectedKind)
+                                        userInitiatedSession = true
+                                        reconnectInProgress = false
+                                        reconnectAttemptCount = 0
+                                        controlScreenMode.value = if (isComputerSelected) ControlScreenMode.Pc else ControlScreenMode.Mobile
+                                        hidStatus.value = HidStatus.Connecting
+                                        scheduleLongConnectingWarning()
+                                        autoNavigateOnConnect = true
+                                        waitingForPcBond = false
+                                        waitingForPcBondUntilMs = 0L
+                                        Toast.makeText(
+                                            this@HidKeyboardActivity,
+                                            getString(R.string.hid_quiet_connect_toast),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                        keyboardService?.connectSilentBlueDucky(addr)
+                                    },
+                                    enabled = selectedAddress != null && status !is HidStatus.Connecting,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.tertiary,
+                                    ),
+                                ) {
+                                    Text(stringResource(R.string.hid_quiet_connect))
+                                }
+                                Surface(
+                                    onClick = { showBlueDuckyInfoDialog.value = true },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 2.dp, end = 2.dp)
+                                        .size(22.dp),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    tonalElevation = 2.dp,
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Default.Info,
+                                            contentDescription = "BlueDucky info",
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        )
+                                    }
+                                }
+                            }
                         }
+                    }
+
+                    if (showBlueDuckyInfoDialog.value) {
+                        AlertDialog(
+                            onDismissRequest = { showBlueDuckyInfoDialog.value = false },
+                            title = {
+                                Text(
+                                    stringResource(R.string.hid_blueducky_info_title),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            },
+                            text = {
+                                Text(stringResource(R.string.hid_blueducky_info_body))
+                            },
+                            confirmButton = {
+                                com.droid.dolphy.AccentButton(onClick = { showBlueDuckyInfoDialog.value = false }) {
+                                    Text(stringResource(R.string.got_it))
+                                }
+                            },
+                        )
                     }
 
                     if (failedDialog) {
@@ -528,9 +624,9 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
                             title = { Text(stringResource(R.string.hid_reconnect_title)) },
                             text = { Text(stringResource(R.string.hid_reconnect_message, dn)) },
                             confirmButton = {
-                                Button(onClick = {
+                                com.droid.dolphy.AccentButton(onClick = {
                                     showFailedDialog.value = false
-                                    val addr = pendingDeviceAddress ?: return@Button
+                                    val addr = pendingDeviceAddress ?: return@AccentButton
                                     userInitiatedSession = true
                                     hidStatus.value = HidStatus.Connecting
                                     scheduleLongConnectingWarning()
@@ -538,7 +634,7 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
                                 }) { Text(stringResource(R.string.retry)) }
                             },
                             dismissButton = {
-                                OutlinedButton(onClick = {
+                                com.droid.dolphy.AccentButton(onClick = {
                                     showFailedDialog.value = false
                                     pendingDeviceAddress?.let { keyboardService?.removeBond(it) }
                                     hidStatus.value = HidStatus.Disconnected
@@ -553,12 +649,13 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
                             title = { Text(stringResource(R.string.hid_long_connection_title)) },
                             text = { Text(stringResource(R.string.hid_long_connection_message)) },
                             confirmButton = {
-                                Button(onClick = { showLongConnectingDialog.value = false }) {
+                                com.droid.dolphy.AccentButton(onClick = { showLongConnectingDialog.value = false }) {
                                     Text(stringResource(R.string.got_it))
                                 }
                             }
                         )
                     }
+                }
                 }
             }
         }
@@ -781,7 +878,7 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
     }
 
     private fun disconnectAndExitToOther() {
-        runCatching { keyboardService?.disconnect() }
+        try { keyboardService?.disconnect() } catch (_: SecurityException) { }
         runCatching { keyboardService?.clearPendingDeviceAddress() }
         hidStatus.value = HidStatus.Disconnected
         hidConnectionState.value = null
@@ -920,8 +1017,8 @@ class HidKeyboardActivity : ComponentActivity(), KeyboardService.Listener {
 
     private fun detectDeviceKind(device: BluetoothDevice, nameHint: String): BtDeviceKind {
         val name = nameHint.lowercase()
-        val devClass = device.bluetoothClass?.deviceClass
-        val major = device.bluetoothClass?.majorDeviceClass
+        val devClass = try { device.bluetoothClass?.deviceClass } catch (_: SecurityException) { null }
+        val major = try { device.bluetoothClass?.majorDeviceClass } catch (_: SecurityException) { null }
         if (major == BluetoothClass.Device.Major.COMPUTER) return BtDeviceKind.Computer
         if ("iphone" in name) return BtDeviceKind.IPhone
         if (
